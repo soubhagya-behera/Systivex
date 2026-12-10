@@ -76,7 +76,7 @@ export function Entities({
                 <button
                   type="button"
                   className="list__item"
-                  aria-selected={entity.id === selectedId}
+                  aria-pressed={entity.id === selectedId}
                   onClick={() => onSelectEntity(entity.id)}
                 >
                   <span className="list__name">{entity.name}</span>

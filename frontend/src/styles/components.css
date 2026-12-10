@@ -165,7 +165,7 @@
   background: var(--bg-elev-2);
 }
 
-.list__item[aria-selected='true'] {
+.list__item[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
