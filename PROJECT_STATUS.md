@@ -38,7 +38,7 @@ full backend tests passed. This document must be updated whenever the
 implemented state changes. Planned items are not claimed as done; live
 verification is recorded separately and is not inferred from automated tests.
 
-## Current phase
+## Phase 14 status
 
 **Phase 14 S2 Slice 3 — Evidence-Grounded Generation
 (implementation present in the repository but dormant and outside active
