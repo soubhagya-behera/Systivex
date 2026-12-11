@@ -1,11 +1,21 @@
 # Systivex Project Status
 
-Last verified: **2026-11-26** (Asia/Kolkata) for governance and documentation
-state, including the PR #55 merge verification recorded below; no new live
-verification was performed for this update. Current governance baseline:
-`0de291cd9c53c5c8cac100789a9ba4442a680f95`, the merge commit of PR #55, which
-delivered the D48-authorized Phase 14 S2 Slice 4 fixture-only Option 1F frontend
-implementation. Earlier reviewed baselines were
+Last verified: **2026-12-10** (Asia/Kolkata) for the D49 governance
+disposition. Implementation verification baseline:
+`8b797fd67ca0a28b03c8f1092430545b7819e1d1` (PR #80 merge), which delivered
+the internal entity-selection accessibility fix. Latest backend and
+frontend CI passed on this implementation baseline, and the dependency
+audit was manually executed against this exact SHA (`npm audit
+--audit-level=high` via a `workflow_dispatch` Frontend CI run, run
+48578990049) and found zero vulnerabilities. D49 is recorded by the current
+governance documentation change, not by the implementation baseline
+itself. This update performs no new
+live verification of historical items and does not claim that historical
+live-verification gaps recorded below are resolved. Earlier reviewed
+baselines were
+`0de291cd9c53c5c8cac100789a9ba4442a680f95` (PR #55 merge, which delivered
+the D48-authorized Phase 14 S2 Slice 4 fixture-only Option 1F frontend
+implementation),
 `8a41cd87b31ebfefe193c33010801e1f1699ae27` (PR #48 merge, which carried the
 D48 implementation-authorization proposal),
 `48279bfdf1107dd5aa33b1863993eb07bd2dcb63`
@@ -15,7 +25,10 @@ These SHAs record reviewed baselines, not claims about any future main SHA. The 
 integration queue is complete: all changes from that queue have been merged.
 This governance-remediation work is tracked separately. Phase 14 S2 Slice 3
 authorization traceability is recorded under D47: it cannot currently be
-verified from the recorded governance history. Historical verification remains
+verified from the recorded governance history. Under D49 (adopted
+2026-12-10), Slice 3 is dormant and outside active scope and is excluded
+from project-completion criteria, without altering that D47 finding.
+Historical verification remains
 as recorded below:
 post-merge synchronization of PR #27 completed 2026-11-11. Phase 13 S5
 automated and local live verification completed 2026-11-03. Phase 14 S2 Slice 2
@@ -25,15 +38,19 @@ full backend tests passed. This document must be updated whenever the
 implemented state changes. Planned items are not claimed as done; live
 verification is recorded separately and is not inferred from automated tests.
 
-## Current phase
+## Phase 14 status
 
 **Phase 14 S2 Slice 3 — Evidence-Grounded Generation
-(implementation present in the repository; its authorization cannot be
-substantiated from the recorded governance history under D47, which records
-that authorization traceability cannot currently be verified; 6 tracked
+(implementation present in the repository but dormant and outside active
+scope under D49, adopted 2026-12-10; the D47 historical finding that its
+authorization traceability cannot be verified from the recorded governance
+history remains unchanged, and D49 excludes Slice 3 from project-completion
+criteria unless a future decision changes scope; 6 tracked
 production classes and 6 tracked test classes; 39 focused tests in tracked
 sources).** Phase 14 S2 Slice 2 remains complete and unchanged (PR #27).
-Phase 13 S5 remains complete and unchanged (PR #20).
+Phase 13 S5 remains complete and unchanged (PR #20). Slice 4 remains
+fixture-only under D48, and controlled execution remains gated under
+D30/D31.
 
 Phase 14 S2 Slice 4: D44 is **adopted** through PR #47 as a **fixture-only
 design** for Option 1F, with all nine AD outcomes recorded in D44 §B. The

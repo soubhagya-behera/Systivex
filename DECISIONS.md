@@ -2404,6 +2404,35 @@ Stop for review and explicit approval before modifying `DECISIONS.md`.
 
 - **G. Compatibility.** D48 depends on D44 and D47. It preserves D38–D47 unchanged, does not renumber or supersede any decision, and creates no execution, approval, proposal-lifecycle, authentication, or provider authority. Design adoption (D44) and implementation authorization (D48) are complete; implementation completion remains a separate, unclaimed state.
 
+## D49 — Phase 14 S2 Slice 3 Dormant Disposition and Project-Scope Exclusion
+
+- **Status:** DECIDED AND ADOPTED 2026-12-10. Governance-only forward disposition. No implementation authorization, runtime invocation, provider activation, or new capability is granted.
+- **Date:** 2026-12-10.
+- **Depends on:** D42 (Phase 14 S2 Slice 3 design adoption only), D43 (Phase 14 S2 Slice 3 bounded implementation scope and authorization gate), D47 (Slice 3 authorization traceability and interim hold), and D48 (Phase 14 S2 Slice 4 fixture-only implementation authorization). D49 amends no prior decision. D44, D45, and D46 remain unchanged.
+- **Purpose:** Record the repository owner's forward disposition of the existing Phase 14 S2 Slice 3 implementation: preserved but dormant, outside active project scope, and excluded from project-completion criteria. Design adoption, implementation authorization, and implementation completion remain distinct states. D49 adopts no new design and authorizes no implementation.
+
+- **A. Historical traceability finding preserved.** D47 remains binding and unchanged: Slice 3 authorization traceability cannot currently be verified from the recorded governance history. This finding neither infers historical authorization from implementation artifacts, commits, tests, or merges, nor asserts that no approval ever occurred. D49 does not alter or resolve that historical finding.
+
+- **B. No retrospective authorization.** D49 does not authorize, ratify, confirm, or backdate any prior Slice 3 implementation. No historical authorization is invented. D42, D43, and D47 remain unchanged.
+
+- **C. Dormant disposition of existing code.** The existing Slice 3 implementation is preserved unchanged in the repository. Its presence does not establish authorization, and this decision neither endorses nor condemns it. From adoption forward, Slice 3 is dormant and outside active project scope. It is not an active deliverable and is not scheduled. No feature continuation, generation-path maintenance intended to restore or extend runtime capability, activation, or completion work is authorized. Any future work specifically affecting Slice 3 requires a separate prospective decision and authorization.
+
+- **D. Default-off provider configuration remains disabled.** The default-off provider configuration remains unchanged (`matchIfMissing=false`; the tracked example configuration sets `systivex.local.enabled=false`). No runtime, environment, or profile configuration enabling the provider is authorized. D49 does not authorize configuration changes. Any future enablement requires the separate prospective authorization described in §G. This section does not claim that a configuration override is technically impossible.
+
+- **E. No new capability.** D49 authorizes no generation invocation, provider activation, model download, endpoint exposure, frontend or presentation surface, persistence, migration, role change, proposal mutation, or execution capability. The future endpoint deferrals in D42 and D43 remain unresolved. No source code, test, dependency, or configuration change is authorized by D49.
+
+- **F. Human review preserved.** Human review remains mandatory. Generated claims, if ever produced under a future authorization, remain untrusted candidates; passing deterministic validation does not mean acceptance.
+
+- **G. Future use.** Any future use or continuation of Slice 3, including runtime invocation, provider activation, endpoint exposure, or completion work, requires a separate explicit prospective architectural decision and authorization recorded in this governance record before that work or invocation begins. D49 is not that authorization.
+
+- **H. D48 remains independently binding.** Slice 4 remains fixture-only under D44 and D48. D49 does not modify, satisfy, or circumvent D48. A live Slice 4 endpoint continues to require a new decision resolving AD-2, AD-3, AD-4, AD-8, and AD-9 as applicable, together with a recorded security review and, where Slice 3 would be used, the prospective authorization required by D47 and §G.
+
+- **I. Controlled execution remains gated.** D30 and D31 remain unchanged. Controlled execution is unimplemented, `APPROVED` remains a terminal permission record, and no actuator, executor role, or agent execution is created or authorized.
+
+- **J. Exclusion from project completion.** Phase 14 S2 Slice 3 is explicitly excluded from the definition of project completion and from active completion criteria unless a future decision changes scope. Project completion may be assessed without Slice 3 activation, completion, or removal. This is a forward-looking scope disposition and does not imply historical authorization.
+
+- **K. Compatibility.** D49 depends on D42, D43, D47, and D48 and preserves D8 and D28–D48 as applicable, including D29's terminal-state rules and D30/D31's controlled-execution restrictions. It does not renumber, amend, or supersede any prior decision. D47's historical finding and prohibition on retrospective authorization remain unchanged. D49 grants no implementation, execution, approval, proposal-lifecycle, authentication, or provider authority.
+
 
 ## Supersession rule
 
