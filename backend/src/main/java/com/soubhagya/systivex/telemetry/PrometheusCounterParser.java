@@ -105,6 +105,26 @@ public final class PrometheusCounterParser {
                 // family. Tokenization also rejects sensitive label keys.
                 cursor = tokenizeLabelBlock(line, cursor);
                 labelled = true;
+                // The closing brace must be followed by a whitespace separator
+                // before the sample value (or end of line, rejected below as a
+                // missing value): `name{labels}1` is malformed, not a sample.
+                if (cursor < line.length() && !Character.isWhitespace(line.charAt(cursor))) {
+                    throw malformedLabelBlock(line);
+                }
+            } else {
+                // Whitespace between the metric name and `{` does not turn a
+                // label block into an ordinary scalar value (which would let
+                // sensitive keys bypass screening on ignored families): the
+                // block is tokenized under the same rules — sensitive keys and
+                // malformed syntax throw from the tokenizer — and a well-formed
+                // but misplaced block is then rejected as malformed.
+                int afterWhitespace = skipWhitespace(line, cursor);
+                if (afterWhitespace > cursor
+                        && afterWhitespace < line.length()
+                        && line.charAt(afterWhitespace) == '{') {
+                    tokenizeLabelBlock(line, afterWhitespace);
+                    throw malformedLabelBlock(line);
+                }
             }
             Matcher value = SAMPLE_VALUE.matcher(line.substring(cursor).trim());
             if (!value.matches()) {

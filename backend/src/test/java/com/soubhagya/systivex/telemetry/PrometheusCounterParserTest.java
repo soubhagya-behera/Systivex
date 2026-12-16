@@ -463,6 +463,54 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void whitespaceBeforeBraceWithSensitiveKeysIsRejected() {
+        // Space or tab between the metric name and `{` must not let a label
+        // block masquerade as an ordinary scalar sample value on an ignored
+        // family: the keys are screened exactly as in the immediate-brace form.
+        String[] bodies = {
+            "http_requests {productId=\"x\"} 1\n",
+            "http_requests {customerId=\"x\"} 1\n",
+            "http_requests\t{productId=\"x\"} 1\n",
+            "http_requests\t{customerId=\"x\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void whitespaceBeforeBraceWithHarmlessKeyIsRejectedAsMalformed() {
+        // Even a benign key is malformed sample syntax after whitespace, and
+        // is failed closed rather than silently ignored.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests {method=\"findLockedByProductId\"} 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed label block");
+    }
+
+    @Test
+    void missingSeparatorAfterLabelBlockIsRejected() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"}1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed label block");
+    }
+
+    @Test
+    void validImmediateBraceSampleWithHarmlessMethodValueIsAcceptedAndIgnored() {
+        String body =
+                "http_requests{method=\"findLockedByProductId\"} 1\ncheckout_success_total 2\n";
+
+        assertThat(PrometheusCounterParser.parse(body))
+                .containsOnlyKeys("checkout.success")
+                .containsEntry("checkout.success", 2L);
+    }
+
+    @Test
     void allEightAllowlistedFamiliesParse() {
         String body =
                 """
