@@ -1368,11 +1368,19 @@ documentation/design only, no implementation, no live verification)
       `ObservationApiTest` 5 — fixtures only, no live collector);
       `package -DskipTests` builds. `backend/target-services/` and
       `observability/` untouched (verified via `git status`).
-- [ ] LIVE VERIFICATION (pending): control-plane boot + sync + observations
-      against local PostgreSQL 18 and live target services not observed in
-      this phase (no credential use, no service restarts, nothing claimed
-      beyond automated tests). Verdict: READY FOR REVIEW — implementation +
-      automated tests complete.
+- [ ] LIVE VERIFICATION (incomplete — blocked attempts recorded 2026-12-16):
+      D34 Keycloak was restored under the existing local-development
+      authorization; real operator and reader authentication succeeded;
+      authenticated twin synchronization succeeded with 15 entities and 18
+      relationships. The observation endpoint then rejected the live
+      exposition for the two reasons recorded in D50 §A (the D45
+      `checkout_idempotent_*` families are outside D24's six-counter
+      allowlist, and the privacy screen false-matches `productid` inside
+      `method="findLockedByProductId"`). No runtime metadata was written
+      during the failed observations, and no successful telemetry ingestion
+      is claimed. Phase 6 live verification remains incomplete. D50
+      (adopted 2026-12-16) authorizes the two narrow corrections
+      prospectively; that implementation is not yet complete.
 - [ ] STILL DEFERRED: Tempo, twin trace/log presence signals, unified trace/log UI,
       agents, simulation/risk/policy/execution/verification, Redis, brokers,
       K8s, vectors, MCP, frontend, Git remotes, watchers, schedulers,
