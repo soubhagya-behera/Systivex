@@ -161,6 +161,85 @@ class TelemetryObservationServiceTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void d45CountersPersistForOrderServiceOnly() {
+        snapshots.put(8082, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "checkout_success_total 2\ncheckout_failure_total 1\n"
+                        + "checkout_idempotent_replay_total 3\n"
+                        + "checkout_idempotent_conflict_total 0\n"));
+        // Cross-talk: D45 families in other services' expositions are parsed
+        // but never attributed to or persisted for those services (D50 §C).
+        snapshots.put(8084, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "inventory_reservation_success_total 4\ninventory_reservation_rejected_total 1\n"
+                        + "checkout_idempotent_replay_total 9\n"
+                        + "checkout_idempotent_conflict_total 9\n"));
+        snapshots.put(8081, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "http_server_requests_seconds_count 9\ncheckout_idempotent_replay_total 5\n"));
+
+        ObservationReceipt receipt = service().observe();
+
+        ServiceObservation order = serviceObservation(receipt, "target-service:order-service");
+        assertThat(order.counters())
+                .containsEntry("checkout.idempotent.replay", 3L)
+                .containsEntry("checkout.idempotent.conflict", 0L);
+        assertThat(order.limitations())
+                .noneMatch(l -> l.contains("checkout.idempotent.replay"))
+                .noneMatch(l -> l.contains("checkout.idempotent.conflict"));
+
+        // Persisted only under the existing namespaced runtime metadata.
+        SystemEntity orderEntity =
+                entities.findByExternalRef("target-service:order-service").orElseThrow();
+        Map<String, Object> stored = storedCounters(orderEntity);
+        assertThat(stored)
+                .containsKeys("checkout.idempotent.replay", "checkout.idempotent.conflict");
+        assertThat(((Number) stored.get("checkout.idempotent.replay")).longValue()).isEqualTo(3L);
+        assertThat(((Number) stored.get("checkout.idempotent.conflict")).longValue()).isZero();
+
+        ServiceObservation inventory =
+                serviceObservation(receipt, "target-service:inventory-service");
+        assertThat(inventory.counters())
+                .containsOnlyKeys("inventory.reservation.success", "inventory.reservation.rejected");
+        ServiceObservation gateway =
+                serviceObservation(receipt, "target-service:gateway-service");
+        assertThat(gateway.counters()).isEmpty();
+
+        // Entity/relationship invariance under the extended allowlist.
+        assertThat(entities.count()).isEqualTo(15);
+        assertThat(relationships.count()).isEqualTo(18);
+    }
+
+    @Test
+    void absentD45CountersAreReportedAsLimitationsNotZero() {
+        // Default order snapshot (8082) exposes no D45 families.
+        ObservationReceipt receipt = service().observe();
+
+        ServiceObservation order = serviceObservation(receipt, "target-service:order-service");
+        assertThat(order.counters())
+                .doesNotContainKey("checkout.idempotent.replay")
+                .doesNotContainKey("checkout.idempotent.conflict");
+        assertThat(order.limitations())
+                .anyMatch(l -> l.contains("checkout.idempotent.replay"))
+                .anyMatch(l -> l.contains("checkout.idempotent.conflict"));
+    }
+
+    @Test
+    void privacyLabelKeyViolationRollsBackWholeRun() {
+        snapshots.put(8083, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "payment_authorization_success_total 5\nhttp_requests{productId=\"p-1\"} 1\n"));
+
+        assertThatThrownBy(() -> service().observe())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+
+        assertThat(entities.findAll())
+                .filteredOn(e -> e.getMetadata().containsKey(TelemetryConnector.RUNTIME_KEY))
+                .isEmpty();
+    }
+
+    @Test
     void manualRowsArePreserved() {
         twinService.createEntity(
                 new CreateSystemEntityRequest(
