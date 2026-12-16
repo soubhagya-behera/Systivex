@@ -550,6 +550,40 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void interveningTokenBeforeLabelBlockWithSensitiveKeysIsRejected() {
+        // An intervening token (`foo`) between the metric name and a later
+        // label block must not let the sample be ignored unscreened: the
+        // remaining block is tokenized and sensitive keys still reject.
+        String[] bodies = {
+            "http_requests foo {productId=\"x\"} 1\n",
+            "http_requests foo {customerId=\"x\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void interveningTokenBeforeHarmlessLabelBlockFailsClosedAsMalformed() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests foo {method=\"findLockedByProductId\"} 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed");
+
+        // The valid immediate-brace form of the same sample remains accepted
+        // and ignored as a business counter.
+        assertThat(
+                        PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"} 1\n"
+                                        + "checkout_success_total 2\n"))
+                .containsOnlyKeys("checkout.success")
+                .containsEntry("checkout.success", 2L);
+    }
+
+    @Test
     void allEightAllowlistedFamiliesParse() {
         String body =
                 """

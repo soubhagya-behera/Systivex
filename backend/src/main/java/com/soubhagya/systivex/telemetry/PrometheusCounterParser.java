@@ -155,6 +155,10 @@ public final class PrometheusCounterParser {
                     throw new IllegalArgumentException(
                             "Malformed label block or sample value for metric: " + name);
                 }
+                // Malformed sample about to be ignored: a remaining apparent
+                // label block anywhere later in the line (e.g. an intervening
+                // token before `{...}`) must still be screened fail-closed.
+                rejectUnscreenedLabelBlock(line, nameEnd);
                 continue;
             }
             String logical = AllowedCounters.PROMETHEUS_TO_LOGICAL.get(name);
@@ -162,6 +166,12 @@ public final class PrometheusCounterParser {
                 if (isBusinessFlavoured(name)) {
                     throw new IllegalArgumentException(
                             "Unsupported metric family: " + name);
+                }
+                // Ignored non-business family: an apparent label block that
+                // reached here unscreened (e.g. inside the value token) must
+                // not pass silently either.
+                if (!labelled) {
+                    rejectUnscreenedLabelBlock(line, nameEnd);
                 }
                 continue;
             }
@@ -292,6 +302,23 @@ public final class PrometheusCounterParser {
         String prefix = line.substring(0, brace).trim();
         return new IllegalArgumentException(
                 "Malformed metric name or sample syntax for metric: " + prefix);
+    }
+
+    /**
+     * Screens any remaining apparent label block at or after {@code from} on a
+     * malformed sample line that is about to be ignored: the block is tokenized
+     * under the same bounded rules (sensitive keys and malformed syntax throw
+     * there), and a well-formed but misplaced block is rejected as a malformed
+     * sample. Lines with no remaining {@code '{'} return normally. This is the
+     * catch-all behind the specific malformed-prefix paths above, so no
+     * formatting variant can leave a label block unscreened on an ignored line.
+     */
+    private static void rejectUnscreenedLabelBlock(String line, int from) {
+        int brace = line.indexOf('{', from);
+        if (brace >= 0) {
+            tokenizeLabelBlock(line, brace);
+            throw malformedMetricSample(line, brace);
+        }
     }
 
     private static IllegalArgumentException malformedLabelBlock(String line) {
