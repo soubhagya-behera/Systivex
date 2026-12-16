@@ -511,6 +511,45 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void malformedMetricNameWithSensitiveKeysIsRejected() {
+        // A malformed metric-name prefix must not stop the parser before the
+        // label tokenizer: sensitive keys are still privacy rejections.
+        String[] bodies = {
+            "http_requests.foo{productId=\"x\"} 1\n",
+            "http_requests.foo{customerId=\"x\"} 1\n",
+            "1http_requests{productId=\"x\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void malformedMetricNameWithHarmlessKeyFailsClosedAsMalformed() {
+        // The label block itself tokenizes cleanly and the method value is
+        // harmless, but the metric syntax is malformed: fail closed, never
+        // silently ignore the sample as an ordinary non-business metric.
+        String[] bodies = {
+            "http_requests.foo{method=\"findLockedByProductId\"} 1\n",
+            "1http_requests{method=\"findLockedByProductId\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Malformed metric name");
+        }
+
+        // The valid immediate-brace form of the same sample still parses.
+        assertThat(
+                        PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"} 1\n"
+                                        + "checkout_success_total 2\n"))
+                .containsOnlyKeys("checkout.success");
+    }
+
+    @Test
     void allEightAllowlistedFamiliesParse() {
         String body =
                 """

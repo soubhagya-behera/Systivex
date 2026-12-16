@@ -92,8 +92,18 @@ public final class PrometheusCounterParser {
             }
             int nameEnd = metricNameEnd(line);
             if (nameEnd < 0) {
-                // Non-sample lines (exemplars, unknown extensions) are ignored:
-                // only allowlisted counter samples can ever become facts.
+                // The line does not begin with a valid metric name. If it still
+                // carries an apparent label block, that block is tokenized under
+                // the same rules (sensitive keys / malformed syntax throw there)
+                // and the sample is then rejected as malformed — a malformed
+                // metric-name prefix must not let label keys bypass screening.
+                int brace = line.indexOf('{');
+                if (brace >= 0) {
+                    tokenizeLabelBlock(line, brace);
+                    throw malformedMetricSample(line, brace);
+                }
+                // Otherwise a non-sample line (exemplar, unknown extension):
+                // ignored, as only allowlisted counter samples become facts.
                 continue;
             }
             String name = line.substring(0, nameEnd);
@@ -110,6 +120,19 @@ public final class PrometheusCounterParser {
                 // missing value): `name{labels}1` is malformed, not a sample.
                 if (cursor < line.length() && !Character.isWhitespace(line.charAt(cursor))) {
                     throw malformedLabelBlock(line);
+                }
+            } else if (cursor < line.length() && !Character.isWhitespace(line.charAt(cursor))) {
+                // The name prefix is malformed: metricNameEnd stopped at a
+                // character that is neither `{` nor a separator (e.g. `.` in
+                // `http_requests.foo{...}`). If this line carries an apparent
+                // label block, tokenize it under the same rules (sensitive
+                // keys / malformed syntax throw there) and then reject the
+                // sample as malformed — never silently ignore it as an
+                // ordinary non-business metric with a scalar-looking value.
+                int brace = line.indexOf('{', cursor);
+                if (brace >= 0) {
+                    tokenizeLabelBlock(line, brace);
+                    throw malformedMetricSample(line, brace);
                 }
             } else {
                 // Whitespace between the metric name and `{` does not turn a
@@ -258,6 +281,17 @@ public final class PrometheusCounterParser {
                 throw malformedLabelBlock(line);
             }
         }
+    }
+
+    /**
+     * Rejection for a sample whose label block tokenized cleanly but whose
+     * metric-name prefix is malformed (invalid start character, or a name
+     * continuing with a character such as {@code '.'} before the block).
+     */
+    private static IllegalArgumentException malformedMetricSample(String line, int brace) {
+        String prefix = line.substring(0, brace).trim();
+        return new IllegalArgumentException(
+                "Malformed metric name or sample syntax for metric: " + prefix);
     }
 
     private static IllegalArgumentException malformedLabelBlock(String line) {
