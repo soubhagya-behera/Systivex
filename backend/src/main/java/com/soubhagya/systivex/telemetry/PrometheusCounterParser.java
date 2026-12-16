@@ -19,8 +19,12 @@ import java.util.regex.Pattern;
  *   <li>payload over {@code MAX_CHARS} or {@code MAX_LINES} is rejected
  *       (bounded cardinality / bounded work);
  *   <li>raw payload matching the privacy deny-list (credentials, tokens,
- *       customer/product identifiers) is rejected — defense in depth on top
- *       of allowlist-only extraction (raw text is never stored);
+ *       {@code CUST-}/{@code SKU-} identifier values) is rejected — defense in
+ *       depth on top of allowlist-only extraction (raw text is never stored).
+ *       Per D50, actual {@code customerId}/{@code productId} <em>label keys</em>
+ *       are also rejected (normalized, case-insensitive), while those substrings
+ *       inside label values, metric names, or method names are not privacy
+ *       violations; malformed or unterminated label blocks fail closed;
  *   <li>an allowlisted family carrying labels ({@code {...}}) is rejected
  *       (the instrumented counters are tag-free; labels would be unbounded
  *       cardinality and a leak vector);
@@ -40,14 +44,20 @@ public final class PrometheusCounterParser {
     static final int MAX_CHARS = 262144;
     static final int MAX_LINES = 10000;
 
+    // Raw-body credential/identifier-value deny (D50 §D): bare customerId/
+    // productId substrings are deliberately absent — those are screened
+    // precisely, by normalized label key, in tokenizeLabelBlock. Substrings
+    // inside harmless label values such as method="findLockedByProductId"
+    // must not abort the run.
     private static final Pattern PRIVACY_DENY =
             Pattern.compile(
                     "password|passwd|secret|bearer|api[_-]?key|access[_-]?token|-----BEGIN"
-                            + "|CUST-|SKU-|customerid|productid",
+                            + "|CUST-|SKU-",
                     Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern SAMPLE_LINE =
-            Pattern.compile("^([a-zA-Z_:][a-zA-Z0-9_:]*)(\\{[^}]*\\})?\\s+([^\\s]+)(\\s+\\d+)?$");
+    /** Remainder of a sample line after name/label block: value plus optional timestamp. */
+    private static final Pattern SAMPLE_VALUE =
+            Pattern.compile("^(\\S+)(\\s+\\d+)?$");
 
     private PrometheusCounterParser() {}
 
@@ -80,14 +90,30 @@ public final class PrometheusCounterParser {
                 throw new IllegalArgumentException(
                         "Prometheus exposition exceeds " + MAX_LINES + " samples");
             }
-            Matcher sample = SAMPLE_LINE.matcher(line);
-            if (!sample.matches()) {
+            int nameEnd = metricNameEnd(line);
+            if (nameEnd < 0) {
                 // Non-sample lines (exemplars, unknown extensions) are ignored:
                 // only allowlisted counter samples can ever become facts.
                 continue;
             }
-            String name = sample.group(1);
-            boolean labelled = sample.group(2) != null;
+            String name = line.substring(0, nameEnd);
+            int cursor = nameEnd;
+            boolean labelled = false;
+            if (cursor < line.length() && line.charAt(cursor) == '{') {
+                // A sample carrying a label block must tokenize completely or
+                // fail closed (D50 §D) — never silently ignored, whatever the
+                // family. Tokenization also rejects sensitive label keys.
+                cursor = tokenizeLabelBlock(line, cursor);
+                labelled = true;
+            }
+            Matcher value = SAMPLE_VALUE.matcher(line.substring(cursor).trim());
+            if (!value.matches()) {
+                if (labelled) {
+                    throw new IllegalArgumentException(
+                            "Malformed label block or sample value for metric: " + name);
+                }
+                continue;
+            }
             String logical = AllowedCounters.PROMETHEUS_TO_LOGICAL.get(name);
             if (logical == null) {
                 if (isBusinessFlavoured(name)) {
@@ -100,15 +126,144 @@ public final class PrometheusCounterParser {
                 throw new IllegalArgumentException(
                         "Unexpected labels on allowlisted counter: " + name);
             }
-            long value = parseCounterValue(name, sample.group(3));
+            long counterValue = parseCounterValue(name, value.group(1));
             Long previous = counters.get(logical);
-            if (previous != null && previous != value) {
+            if (previous != null && previous != counterValue) {
                 throw new IllegalArgumentException(
                         "Conflicting duplicate samples for counter: " + name);
             }
-            counters.put(logical, value);
+            counters.put(logical, counterValue);
         }
         return Map.copyOf(counters);
+    }
+
+    /**
+     * End index (exclusive) of the metric name at the start of {@code line},
+     * or -1 when the line does not begin with a metric name.
+     */
+    private static int metricNameEnd(String line) {
+        if (line.isEmpty()) {
+            return -1;
+        }
+        char first = line.charAt(0);
+        if (!isMetricNameStart(first)) {
+            return -1;
+        }
+        int i = 1;
+        while (i < line.length() && isMetricNamePart(line.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static boolean isMetricNameStart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ':';
+    }
+
+    private static boolean isMetricNamePart(char c) {
+        return isMetricNameStart(c) || (c >= '0' && c <= '9');
+    }
+
+    /**
+     * Tokenizes the label block starting at {@code openBrace} (which must point
+     * at {@code '{'}) and returns the index just past the closing {@code '}'}.
+     *
+     * <p>Bounded single pass over the already length-bounded line. Quoted label
+     * values may contain escaped quotes/backslashes (a backslash consumes the
+     * following character verbatim) and commas or braces. Only label <em>keys</em>
+     * are compared, after normalization (lower-cased, {@code _}/{@code -} removed),
+     * against {@code customerid}/{@code productid}; values are never inspected for
+     * those substrings, so harmless instrumentation values such as
+     * {@code method="findLockedByProductId"} pass. Any malformed structure —
+     * including an unterminated quote or block — throws, failing the whole run
+     * closed; label keys and values are never retained.
+     */
+    private static int tokenizeLabelBlock(String line, int openBrace) {
+        int i = openBrace + 1;
+        i = skipWhitespace(line, i);
+        if (i < line.length() && line.charAt(i) == '}') {
+            return i + 1;
+        }
+        while (true) {
+            i = skipWhitespace(line, i);
+            int keyStart = i;
+            while (i < line.length() && isLabelKeyChar(line.charAt(i))) {
+                i++;
+            }
+            if (i == keyStart) {
+                throw malformedLabelBlock(line);
+            }
+            if (isSensitiveLabelKey(line.substring(keyStart, i))) {
+                throw new IllegalArgumentException(
+                        "Prometheus exposition contains privacy-sensitive content; rejecting run");
+            }
+            i = skipWhitespace(line, i);
+            if (i >= line.length() || line.charAt(i) != '=') {
+                throw malformedLabelBlock(line);
+            }
+            i = skipWhitespace(line, i + 1);
+            if (i >= line.length() || line.charAt(i) != '"') {
+                throw malformedLabelBlock(line);
+            }
+            i++;
+            boolean closed = false;
+            while (i < line.length()) {
+                char c = line.charAt(i);
+                if (c == '\\') {
+                    if (i + 1 >= line.length()) {
+                        throw malformedLabelBlock(line);
+                    }
+                    i += 2;
+                } else if (c == '"') {
+                    i++;
+                    closed = true;
+                    break;
+                } else {
+                    i++;
+                }
+            }
+            if (!closed) {
+                throw malformedLabelBlock(line);
+            }
+            i = skipWhitespace(line, i);
+            if (i >= line.length()) {
+                throw malformedLabelBlock(line);
+            }
+            char next = line.charAt(i);
+            if (next == ',') {
+                i++;
+            } else if (next == '}') {
+                return i + 1;
+            } else {
+                throw malformedLabelBlock(line);
+            }
+        }
+    }
+
+    private static IllegalArgumentException malformedLabelBlock(String line) {
+        int brace = line.indexOf('{');
+        String metric = brace > 0 ? line.substring(0, brace) : line;
+        return new IllegalArgumentException("Malformed label block for metric: " + metric);
+    }
+
+    private static boolean isLabelKeyChar(char c) {
+        return (c >= 'a' && c <= 'z')
+                || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9')
+                || c == '_'
+                || c == '-';
+    }
+
+    private static boolean isSensitiveLabelKey(String key) {
+        String normalized = key.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return normalized.equals("customerid") || normalized.equals("productid");
+    }
+
+    private static int skipWhitespace(String line, int i) {
+        while (i < line.length() && Character.isWhitespace(line.charAt(i))) {
+            i++;
+        }
+        return i;
     }
 
     private static boolean isBusinessFlavoured(String name) {

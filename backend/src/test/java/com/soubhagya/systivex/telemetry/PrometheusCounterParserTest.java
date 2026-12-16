@@ -312,6 +312,173 @@ class PrometheusCounterParserTest {
         assertThat(parsed).containsEntry("checkout.success", 9000000000000000L);
     }
 
+    // ---- D50: D45 idempotency counters + precise privacy screening ----
+
+    @Test
+    void d45CountersParseToExactLogicalNames() {
+        String body =
+                "checkout_success_total 2\n"
+                        + "checkout_idempotent_replay_total 4\n"
+                        + "checkout_idempotent_conflict_total 2\n";
+
+        Map<String, Long> parsed = PrometheusCounterParser.parse(body);
+
+        assertThat(parsed)
+                .containsEntry("checkout.idempotent.replay", 4L)
+                .containsEntry("checkout.idempotent.conflict", 2L);
+    }
+
+    @Test
+    void zeroValuedD45CountersAreAcceptedWhenGenuinelyExposed() {
+        String body =
+                "checkout_idempotent_replay_total 0\ncheckout_idempotent_conflict_total 0.0\n";
+
+        Map<String, Long> parsed = PrometheusCounterParser.parse(body);
+
+        assertThat(parsed)
+                .containsEntry("checkout.idempotent.replay", 0L)
+                .containsEntry("checkout.idempotent.conflict", 0L);
+    }
+
+    @Test
+    void labelsOnD45CountersFailClosed() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_idempotent_replay_total{outcome=\"ok\"} 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unexpected labels");
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse("checkout_idempotent_conflict_total{} 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unexpected labels");
+    }
+
+    @Test
+    void unknownBusinessCheckoutFamiliesStillFailClosed() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_idempotent_other_total 1\ncheckout_success_total 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported metric family");
+    }
+
+    @Test
+    void actualCustomerAndProductLabelKeysAreRejected() {
+        String[] keys = {"customerId", "productId", "CUSTOMER_ID", "customer-id", "PRODUCT_ID"};
+        for (String key : keys) {
+            String body = "http_requests_total{" + key + "=\"some-id\"} 1\n";
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void sensitiveKeyAfterTrickyQuotedValueIsRejected() {
+        // Comma and brace inside the quoted method value must not hide the
+        // following sensitive key from the tokenizer.
+        String body = "http_requests{method=\"a,b}c\",productId=\"x\"} 1\n";
+
+        assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+    }
+
+    @Test
+    void custAndSkuIdentifierValuesRemainRejected() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{sku=\"SKU-5501\"} 1\ncheckout_success_total 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_success_total 1\n# SKU-5501 leaked\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+    }
+
+    @Test
+    void credentialAndPrivateKeyContentRemainsRejected() {
+        String[] bodies = {
+            "# Authorization: Bearer abcdef0123456789\ncheckout_success_total 1\n",
+            "# -----BEGIN PRIVATE KEY-----\ncheckout_success_total 1\n",
+            "checkout_success_total 1\n# client_secret=shh\n",
+            "http_requests{api_key=\"abc\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void harmlessMethodValuesAreAcceptedAndIgnoredAsBusinessCounters() {
+        String body =
+                "http_server_requests_seconds_count{method=\"findLockedByProductId\",uri=\"/x\"} 1\n"
+                        + "http_server_requests_seconds_count{method=\"findByCustomerId\"} 1\n"
+                        + "checkout_success_total 3\n";
+
+        Map<String, Long> parsed = PrometheusCounterParser.parse(body);
+
+        assertThat(parsed).containsOnlyKeys("checkout.success");
+        assertThat(parsed.get("checkout.success")).isEqualTo(3L);
+    }
+
+    @Test
+    void escapedAndStructuralCharactersInsideQuotedValuesAreHandled() {
+        // Escaped quote, escaped backslash, comma and braces inside a quoted
+        // value: the block tokenizes cleanly and the family stays ignored.
+        String body =
+                "http_requests{method=\"a\\\"b\\\\c,d{e}f\"} 1\ncheckout_success_total 1\n";
+
+        assertThat(PrometheusCounterParser.parse(body)).containsOnlyKeys("checkout.success");
+    }
+
+    @Test
+    void malformedLabelBlocksFailClosedAndAreNeverSilentlyIgnored() {
+        String[] bodies = {
+            // Unterminated quoted value.
+            "http_requests{method=\"findBy} 1\n",
+            // Unterminated label block (no closing brace).
+            "http_requests{method=\"x\" 1\n",
+            // Missing '=' between key and value.
+            "http_requests{method\"x\"} 1\n",
+            // Trailing comma with no following label.
+            "http_requests{method=\"x\",} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Malformed label block");
+        }
+    }
+
+    @Test
+    void sensitiveSubstringInsideMetricNameIsNotAPrivacyRejection() {
+        String body = "productid_lookup_total 3\ncheckout_success_total 1\n";
+
+        assertThat(PrometheusCounterParser.parse(body)).containsOnlyKeys("checkout.success");
+    }
+
+    @Test
+    void allEightAllowlistedFamiliesParse() {
+        String body =
+                """
+                checkout_success_total 1
+                checkout_failure_total 2
+                checkout_idempotent_replay_total 3
+                checkout_idempotent_conflict_total 4
+                inventory_reservation_success_total 5
+                inventory_reservation_rejected_total 6
+                payment_authorization_success_total 7
+                payment_authorization_declined_total 8
+                """;
+
+        assertThat(PrometheusCounterParser.parse(body)).hasSize(8);
+    }
+
     /** Builds an exposition of exactly {@code size} characters ending in a comment. */
     private static String expositionOfSize(int size) {
         StringBuilder body = new StringBuilder("checkout_success_total 1\n# ");

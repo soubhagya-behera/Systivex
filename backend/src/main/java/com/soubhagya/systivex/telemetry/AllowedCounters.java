@@ -11,7 +11,9 @@ import java.util.Set;
  *
  * <ul>
  *   <li>order-service {@code CheckoutService}: {@code checkout.success},
- *       {@code checkout.failure}
+ *       {@code checkout.failure}; order-service {@code IdempotentCheckoutService}
+ *       (D45, admitted by D50): {@code checkout.idempotent.replay},
+ *       {@code checkout.idempotent.conflict}
  *   <li>inventory-service {@code InventoryReservationService}:
  *       {@code inventory.reservation.success},
  *       {@code inventory.reservation.rejected}
@@ -38,7 +40,9 @@ public final class AllowedCounters {
                     "inventory_reservation_success_total", "inventory.reservation.success",
                     "inventory_reservation_rejected_total", "inventory.reservation.rejected",
                     "payment_authorization_success_total", "payment.authorization.success",
-                    "payment_authorization_declined_total", "payment.authorization.declined");
+                    "payment_authorization_declined_total", "payment.authorization.declined",
+                    "checkout_idempotent_replay_total", "checkout.idempotent.replay",
+                    "checkout_idempotent_conflict_total", "checkout.idempotent.conflict");
 
     /**
      * Logical counter families each known service may report. Families
@@ -49,7 +53,11 @@ public final class AllowedCounters {
     static final Map<String, Set<String>> SERVICE_FAMILIES =
             Map.of(
                     "order-service",
-                            Set.of("checkout.success", "checkout.failure"),
+                            Set.of(
+                                    "checkout.success",
+                                    "checkout.failure",
+                                    "checkout.idempotent.replay",
+                                    "checkout.idempotent.conflict"),
                     "inventory-service",
                             Set.of("inventory.reservation.success", "inventory.reservation.rejected"),
                     "payment-service",
