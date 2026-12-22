@@ -584,6 +584,48 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void secondLabelBlockAfterValidFirstBlockWithSensitiveKeysIsRejected() {
+        // A valid first block must not shield a later apparent block: every
+        // remaining block is screened, with or without a space before `{`.
+        String[] bodies = {
+            "http_requests{method=\"findLockedByProductId\"} foo{productId=\"x\"} 1\n",
+            "http_requests{method=\"findLockedByProductId\"} foo {customerId=\"x\"} 1\n",
+            "http_requests foo {method=\"findLockedByProductId\"} {productId=\"x\"} 1\n",
+            "checkout_success_total foo{productId=\"x\"} 1\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void secondHarmlessLabelBlockAfterValidFirstBlockFailsClosedAsMalformed() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"} foo{method=\"x\"} 1\n"
+                                        + "checkout_success_total 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed");
+    }
+
+    @Test
+    void interveningTokenBeforeUnterminatedLabelBlockFailsClosed() {
+        // A sensitive key in the unterminated block is a privacy rejection
+        // (detected while tokenizing, before the missing `}` is reached).
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse("http_requests foo {productId=\"x\" 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests foo {method=\"findLockedByProductId\" 1\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed");
+    }
+
+    @Test
     void allEightAllowlistedFamiliesParse() {
         String body =
                 """

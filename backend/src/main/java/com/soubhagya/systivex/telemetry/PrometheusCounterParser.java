@@ -99,7 +99,7 @@ public final class PrometheusCounterParser {
                 // metric-name prefix must not let label keys bypass screening.
                 int brace = line.indexOf('{');
                 if (brace >= 0) {
-                    tokenizeLabelBlock(line, brace);
+                    screenRemainingLabelBlocks(line, brace);
                     throw malformedMetricSample(line, brace);
                 }
                 // Otherwise a non-sample line (exemplar, unknown extension):
@@ -131,7 +131,7 @@ public final class PrometheusCounterParser {
                 // ordinary non-business metric with a scalar-looking value.
                 int brace = line.indexOf('{', cursor);
                 if (brace >= 0) {
-                    tokenizeLabelBlock(line, brace);
+                    screenRemainingLabelBlocks(line, brace);
                     throw malformedMetricSample(line, brace);
                 }
             } else {
@@ -145,33 +145,40 @@ public final class PrometheusCounterParser {
                 if (afterWhitespace > cursor
                         && afterWhitespace < line.length()
                         && line.charAt(afterWhitespace) == '{') {
-                    tokenizeLabelBlock(line, afterWhitespace);
+                    int blockEnd = tokenizeLabelBlock(line, afterWhitespace);
+                    screenRemainingLabelBlocks(line, blockEnd);
                     throw malformedLabelBlock(line);
                 }
             }
             Matcher value = SAMPLE_VALUE.matcher(line.substring(cursor).trim());
             if (!value.matches()) {
+                // Malformed sample about to be ignored (or rejected below):
+                // every remaining apparent label block anywhere later in the
+                // line (e.g. an intervening token before `{...}`, or a second
+                // block after a well-formed first one) must still be screened
+                // fail-closed — sensitive keys and malformed/unterminated
+                // blocks throw from the tokenizer, a well-formed misplaced
+                // block throws as a malformed sample.
+                rejectUnscreenedLabelBlock(line, cursor);
                 if (labelled) {
                     throw new IllegalArgumentException(
                             "Malformed label block or sample value for metric: " + name);
                 }
-                // Malformed sample about to be ignored: a remaining apparent
-                // label block anywhere later in the line (e.g. an intervening
-                // token before `{...}`) must still be screened fail-closed.
-                rejectUnscreenedLabelBlock(line, nameEnd);
                 continue;
             }
+            // Even a scalar-looking remainder can carry an unscreened apparent
+            // label block (e.g. inside the value token `foo{...}`, or a second
+            // block after a valid first block on an ignored family): screen
+            // everything from `cursor` before this sample is ignored, treated
+            // as a business family, or accepted as an allowlisted counter.
+            // A properly placed block consumed above starts before `cursor`,
+            // so valid ordinary/labelled samples are unaffected.
+            rejectUnscreenedLabelBlock(line, cursor);
             String logical = AllowedCounters.PROMETHEUS_TO_LOGICAL.get(name);
             if (logical == null) {
                 if (isBusinessFlavoured(name)) {
                     throw new IllegalArgumentException(
                             "Unsupported metric family: " + name);
-                }
-                // Ignored non-business family: an apparent label block that
-                // reached here unscreened (e.g. inside the value token) must
-                // not pass silently either.
-                if (!labelled) {
-                    rejectUnscreenedLabelBlock(line, nameEnd);
                 }
                 continue;
             }
@@ -315,10 +322,30 @@ public final class PrometheusCounterParser {
      */
     private static void rejectUnscreenedLabelBlock(String line, int from) {
         int brace = line.indexOf('{', from);
-        if (brace >= 0) {
-            tokenizeLabelBlock(line, brace);
+        if (brace >= 0 && screenRemainingLabelBlocks(line, from)) {
             throw malformedMetricSample(line, brace);
         }
+    }
+
+    /**
+     * Tokenizes every remaining apparent label block at or after {@code from}
+     * (not just the first, so a sensitive key in a later block cannot hide
+     * behind an earlier harmless one) and returns whether any block was found.
+     * Each block is tokenized under the bounded rules in
+     * {@link #tokenizeLabelBlock}: sensitive keys throw the privacy rejection
+     * and malformed/unterminated blocks throw the malformed-block rejection.
+     * Quoted braces/commas inside a tokenized block are consumed by the
+     * tokenizer, so the scan resumes strictly after each block's closing brace.
+     */
+    private static boolean screenRemainingLabelBlocks(String line, int from) {
+        boolean found = false;
+        int searchFrom = from;
+        int brace;
+        while ((brace = line.indexOf('{', searchFrom)) >= 0) {
+            searchFrom = tokenizeLabelBlock(line, brace);
+            found = true;
+        }
+        return found;
     }
 
     private static IllegalArgumentException malformedLabelBlock(String line) {
