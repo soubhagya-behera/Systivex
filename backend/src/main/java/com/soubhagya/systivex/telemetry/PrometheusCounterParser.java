@@ -118,7 +118,14 @@ public final class PrometheusCounterParser {
                 // The closing brace must be followed by a whitespace separator
                 // before the sample value (or end of line, rejected below as a
                 // missing value): `name{labels}1` is malformed, not a sample.
+                // Before rejecting, screen every remaining apparent label
+                // block after the first block (e.g. `name{...}1{productId="x"}`):
+                // sensitive keys throw the privacy rejection and malformed or
+                // unterminated blocks fail closed from the tokenizer; a
+                // well-formed harmless later block still reaches the
+                // malformed-label-block rejection below.
                 if (cursor < line.length() && !Character.isWhitespace(line.charAt(cursor))) {
+                    screenRemainingLabelBlocks(line, cursor);
                     throw malformedLabelBlock(line);
                 }
             } else if (cursor < line.length() && !Character.isWhitespace(line.charAt(cursor))) {

@@ -501,6 +501,58 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void missingSeparatorBeforeSensitiveSecondBlockIsPrivacyRejected() {
+        // The missing-separator rejection must not happen before later
+        // apparent blocks are screened: a sensitive key there is a privacy
+        // rejection, exactly as in a well-formed sample.
+        String[] bodies = {
+            "http_requests{method=\"findLockedByProductId\"}1{productId=\"x\"} 2\n",
+            "http_requests{method=\"findLockedByProductId\"}1{customerId=\"x\"} 2\n",
+        };
+        for (String body : bodies) {
+            assertThatThrownBy(() -> PrometheusCounterParser.parse(body))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("privacy");
+        }
+    }
+
+    @Test
+    void missingSeparatorBeforeHarmlessSecondBlockIsRejectedAsMalformed() {
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"}1{method=\"x\"} 2\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed label block");
+
+        // The valid form of the same sample (separator present, no second
+        // block) remains accepted and ignored as a business counter.
+        assertThat(
+                        PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"} 1\n"
+                                        + "checkout_success_total 2\n"))
+                .containsOnlyKeys("checkout.success")
+                .containsEntry("checkout.success", 2L);
+    }
+
+    @Test
+    void missingSeparatorBeforeUnterminatedSecondBlockFailsClosed() {
+        // Harmless key, unterminated block: malformed from the tokenizer.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"}1{method=\"x\" 2\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed");
+
+        // Sensitive key in the unterminated block: privacy rejection while
+        // tokenizing, before the missing `}` is reached.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "http_requests{method=\"findLockedByProductId\"}1{productId=\"x\" 2\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privacy");
+    }
+
+    @Test
     void validImmediateBraceSampleWithHarmlessMethodValueIsAcceptedAndIgnored() {
         String body =
                 "http_requests{method=\"findLockedByProductId\"} 1\ncheckout_success_total 2\n";
