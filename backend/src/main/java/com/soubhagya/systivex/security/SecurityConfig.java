@@ -5,6 +5,9 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -36,8 +39,10 @@ public class SecurityConfig {
      * Phase 10 control-plane authentication and authorization.
      *
      * <p>OAuth2 resource server with JWT bearer tokens only: stateless sessions,
-     * CSRF disabled for this token-only API, no CORS rules, no Basic auth, no
-     * local passwords. The trusted issuer is mandatory; a custom JWK Set URL
+     * CSRF disabled for this token-only API, no Basic auth, no local passwords.
+     * CORS is disabled entirely unless exact origins are configured under
+     * {@code systivex.security.cors.allowed-origins} (D51, fail-closed: no
+     * wildcards ever). The trusted issuer is mandatory; a custom JWK Set URL
      * only overrides key discovery and never disables issuer validation.
      * Role mapping is allowlist-only with TWIN_ADMIN inheriting READ, ANALYZE,
      * and OPERATOR — never TWIN_APPROVER, which a trusted issuer must grant
@@ -50,6 +55,31 @@ public class SecurityConfig {
     @ConfigurationProperties(prefix = "systivex.security.jwt")
     public SystivexSecurityProperties systivexSecurityProperties() {
         return new SystivexSecurityProperties();
+    }
+
+    @Bean
+    @ConfigurationProperties(prefix = "systivex.security.cors")
+    public SystivexSecurityProperties.Cors corsProperties() {
+        return new SystivexSecurityProperties.Cors();
+    }
+
+    /**
+     * Builds the exact-origin CORS source for {@code /api/**} (D51). Only
+     * invoked when at least one origin is configured; an empty list keeps
+     * CORS entirely disabled (pre-D51 behavior). Origins are exact values —
+     * never patterns or wildcards — credentials are never allowed (bearer
+     * headers only, no cookies), and preflight replies are cached 3600s.
+     */
+    static CorsConfigurationSource corsConfigurationSource(List<String> allowedOrigins) {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(allowedOrigins);
+        configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        configuration.setAllowCredentials(false);
+        configuration.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", configuration);
+        return source;
     }
 
     @Bean
@@ -108,7 +138,21 @@ public class SecurityConfig {
             JwtDecoder jwtDecoder,
             JwtAuthenticationConverter authenticationConverter,
             AuthenticationEntryPoint authenticationEntryPoint,
-            AccessDeniedHandler accessDeniedHandler) throws Exception {
+            AccessDeniedHandler accessDeniedHandler,
+            SystivexSecurityProperties.Cors cors) throws Exception {
+        List<String> allowedOrigins = cors == null || cors.getAllowedOrigins() == null
+                ? List.of()
+                : cors.getAllowedOrigins().stream()
+                        .map(String::trim)
+                        .filter(origin -> !origin.isEmpty())
+                        .toList();
+        if (!allowedOrigins.isEmpty()) {
+            // Spring Security's CorsFilter runs before authorization, so
+            // OPTIONS preflight is answered here and never reaches the
+            // deny-all catch below.
+            http.cors(corsConfigurer ->
+                    corsConfigurer.configurationSource(corsConfigurationSource(allowedOrigins)));
+        }
         http.csrf(csrf -> csrf.disable())
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
