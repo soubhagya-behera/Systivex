@@ -180,6 +180,61 @@ if (compose) {
   }
 }
 
+// --- Root local-dev stack (D51): docker-compose.yml at the repo root ---
+// All pre-existing checks above (target services + observability compose)
+// are unchanged. This block additionally validates the root Compose stack:
+// every published port must be on 127.0.0.1, and with default port env the
+// published host ports must be exactly {5432, 8180, 8080, 4173}, once each.
+// Dummy env values are supplied inline (and port env forced to defaults) so
+// `${VAR:?…}` interpolation succeeds in CI without any real .env file.
+const rootComposePorts = [5432, 8180, 8080, 4173];
+
+let rootCompose;
+try {
+  const output = execFileSync(
+    "docker",
+    ["compose", "-f", "docker-compose.yml", "config", "--format", "json"],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        SYSTIVEX_DB_PASSWORD: "dummy-local-dev-password-for-loopback-check",
+        KEYCLOAK_ADMIN_PASSWORD: "dummy-local-dev-password-for-loopback-check",
+        SYSTIVEX_DB_PORT: "5432",
+        SYSTIVEX_BACKEND_PORT: "8080"
+      }
+    }
+  );
+  rootCompose = JSON.parse(output);
+} catch (error) {
+  record(false, `root docker compose config failed: ${error.message}`);
+}
+
+if (rootCompose) {
+  const seenRoot = new Map();
+  for (const [serviceName, service] of Object.entries(rootCompose.services ?? {})) {
+    for (const port of service.ports ?? []) {
+      const published = Number(port.published);
+      seenRoot.set(published, (seenRoot.get(published) ?? 0) + 1);
+      record(
+        port.host_ip === "127.0.0.1",
+        `root ${serviceName} publishes ${published} on ${port.host_ip ?? "<all interfaces>"}`
+      );
+    }
+  }
+
+  for (const port of rootComposePorts) {
+    record(seenRoot.get(port) === 1, `root compose publishes expected port ${port} exactly once`);
+  }
+
+  for (const [port, count] of seenRoot) {
+    if (!rootComposePorts.includes(port)) {
+      record(false, `root compose publishes unexpected port ${port} (${count} mapping(s))`);
+    }
+  }
+}
+
 if (checkRunning) {
   let listeners;
   try {
