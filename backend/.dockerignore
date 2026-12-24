@@ -1,0 +1,4 @@
+target/
+# Local-only machine configuration must never be baked into the image;
+# the container is configured entirely via environment variables.
+src/main/resources/application.properties

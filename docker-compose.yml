@@ -1,0 +1,123 @@
+# Systivex one-command local-dev stack (D51) — LOCAL DEVELOPMENT ONLY.
+#
+#     cp .env.example .env   # then edit secrets
+#     docker compose up --build
+#
+# This file is NOT production infrastructure. Every published host port
+# binds strictly to 127.0.0.1 (enforced by scripts/verify-loopback.mjs).
+# No credential is hardcoded here: secrets come from .env / the shell
+# environment and are required via ${VAR:?…} interpolation.
+# The observability stack stays separate (observability/docker-compose.yml);
+# do not confuse the two.
+
+name: systivex-local
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: systivex
+      POSTGRES_USER: systivex_app
+      POSTGRES_PASSWORD: ${SYSTIVEX_DB_PASSWORD:?Set SYSTIVEX_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${SYSTIVEX_DB_PORT:-5432}:5432"
+    volumes:
+      - systivex_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U systivex_app -d systivex"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://127.0.0.1:8180
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env - see .env.example}
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./infra/keycloak/systivex-dev-realm.json:/opt/keycloak/data/import/systivex-dev-realm.json:ro
+    healthcheck:
+      # Keycloak's UBI9-micro image ships neither curl nor wget; probe with
+      # pure bash /dev/tcp and require HTTP 200 plus a "UP" status body.
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && resp=$(cat <&3) && exec 3>&- && echo \"$$resp\" | grep -q ' 200 ' && echo \"$$resp\" | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      # Datasource: matches application.example.properties (db systivex,
+      # user systivex_app); password via SYSTIVEX_DB_PASSWORD.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/systivex
+      SPRING_DATASOURCE_USERNAME: systivex_app
+      SPRING_DATASOURCE_PASSWORD: ${SYSTIVEX_DB_PASSWORD:?Set SYSTIVEX_DB_PASSWORD in .env - see .env.example}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      SPRING_JPA_OPEN_IN_VIEW: "false"
+      # Bind inside the container network only; Compose publishes the
+      # port on the host loopback interface exclusively.
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8080"
+      # D28 JWT contract: the issuer is the browser-facing loopback URL
+      # baked into tokens by Keycloak (KC_HOSTNAME); JWKS discovery goes
+      # over the Compose network. Issuer validation still applies.
+      SYSTIVEX_ISSUER_URI: http://127.0.0.1:8180/realms/systivex-dev
+      SYSTIVEX_JWK_SET_URI: http://keycloak:8080/realms/systivex-dev/protocol/openid-connect/certs
+      SYSTIVEX_SECURITY_JWT_ENABLED: "true"
+      SYSTIVEX_SECURITY_JWT_ISSUER_URI: http://127.0.0.1:8180/realms/systivex-dev
+      SYSTIVEX_SECURITY_JWT_JWK_SET_URI: http://keycloak:8080/realms/systivex-dev/protocol/openid-connect/certs
+      SYSTIVEX_SECURITY_JWT_ACCEPTED_AUDIENCE: systivex
+      SYSTIVEX_SECURITY_JWT_ROLE_CLAIM: roles
+      SYSTIVEX_SECURITY_JWT_ALLOWED_ROLES: TWIN_READ,TWIN_ANALYZE,TWIN_OPERATOR,TWIN_ADMIN,TWIN_APPROVER
+      SYSTIVEX_SECURITY_JWT_CLOCK_SKEW_SECONDS: "60"
+      # Actuator: health anonymous (status only), prometheus needs TWIN_READ.
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      # application.example.properties (baked into the JAR) enables OTel
+      # export toward localhost:4318; inside the container there is no
+      # collector, so tracing/logging export are explicitly disabled here.
+      MANAGEMENT_TRACING_ENABLED: "false"
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "0.0"
+      MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED: "false"
+      # Read-only twin-sync source (sample target services) inside the image.
+      SYSTIVEX_OBSERVATION_REPOSITORY_ROOT: /app/target-services
+    ports:
+      - "127.0.0.1:${SYSTIVEX_BACKEND_PORT:-8080}:8080"
+    volumes:
+      - ./backend/target-services:/app/target-services:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_OIDC_ISSUER: ${VITE_OIDC_ISSUER:-http://127.0.0.1:8180/realms/systivex-dev}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-systivex-console}
+    ports:
+      - "127.0.0.1:4173:8080"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  systivex_pgdata:
