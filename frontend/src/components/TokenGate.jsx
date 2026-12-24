@@ -3,9 +3,11 @@ import { useState } from 'react';
 /**
  * Reads the connection token and stores it in memory only.
  *
- * A live OIDC redirect is intentionally not implemented: this deployment has no
- * configured issuer/client, so the operator pastes a bearer token they already
- * hold. Nothing is written to persistent storage and no fake IdP is used.
+ * When OIDC is configured (D51), a primary "Sign in with OIDC" button starts
+ * the Authorization Code + PKCE flow (see auth/oidcPkce.js); the manual
+ * bearer-token paste below remains as a secondary local-dev fallback. When
+ * OIDC is not configured, only the manual paste is offered. Nothing is
+ * written to persistent storage and no fake IdP is used.
  */
 export function TokenGate({
   onSubmit,
@@ -15,6 +17,10 @@ export function TokenGate({
   candidatePreviewLoading = false,
   candidatePreviewError = '',
   candidateEntryRef,
+  oidcEnabled = false,
+  onOidcLogin,
+  oidcBusy = false,
+  oidcError = '',
 }) {
   const [value, setValue] = useState('');
 
@@ -39,6 +45,26 @@ export function TokenGate({
         in memory for this tab only and is never stored, logged, or placed in the
         URL.
       </p>
+      {oidcEnabled ? (
+        <div className="preview-entry">
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={onOidcLogin}
+            disabled={oidcBusy}
+          >
+            {oidcBusy ? 'Redirecting…' : 'Sign in with OIDC'}
+          </button>
+          {oidcError ? (
+            <p className="field-error" role="alert">
+              {oidcError}
+            </p>
+          ) : null}
+          <p className="hint">
+            Or paste a bearer token you already hold (local-dev fallback) below.
+          </p>
+        </div>
+      ) : null}
       <form className="token-form" onSubmit={handleSubmit} aria-label="Connection token">
         <label htmlFor="token-input">Bearer token</label>
         <div className="row">
@@ -56,10 +82,12 @@ export function TokenGate({
             Connect
           </button>
         </div>
-        <p className="hint">
-          Live OIDC sign-in is unavailable in this environment, so no redirect is
-          attempted.
-        </p>
+        {!oidcEnabled ? (
+          <p className="hint">
+            Live OIDC sign-in is unavailable in this environment, so no redirect is
+            attempted.
+          </p>
+        ) : null}
       </form>
       {onPreview ? (
         <div className="preview-entry">
