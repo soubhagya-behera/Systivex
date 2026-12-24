@@ -2,24 +2,11 @@ import { useId, useState } from 'react';
 import { EmptyPanel } from './StatePanels.jsx';
 import { RELATIONSHIP_TYPES } from '../lib/constants.js';
 import { titleCaseType } from '../lib/format.js';
+import { blankOperation, OPERATION_TYPES } from '../lib/operations.js';
 
 export const MAX_OPERATIONS = 10;
 
-export const OPERATION_TYPES = [
-  'REMOVE_ENTITY',
-  'ADD_RELATIONSHIP',
-  'REMOVE_RELATIONSHIP',
-];
-
-function emptyOperation(type) {
-  return {
-    type,
-    entity: '',
-    source: '',
-    target: '',
-    relationshipType: 'CALLS',
-  };
-}
+export { OPERATION_TYPES };
 
 function ErrorText({ id, children }) {
   if (!children) return null;
@@ -64,7 +51,7 @@ function OperationFields({
           value={operation.type}
           onChange={(event) => {
             const type = event.target.value;
-            update({ ...emptyOperation(type), id: operation.id });
+            update({ ...blankOperation(type), id: operation.id });
           }}
         >
           {OPERATION_TYPES.map((type) => (

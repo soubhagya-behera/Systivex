@@ -1,8 +1,11 @@
 import { ApiError, ErrorKind } from './errors.js';
+import { createApiClient } from './client.js';
+import { validateOperations, wireOperation } from '../lib/operations.js';
 
 const PROPOSALS = '/api/v1/twin/proposals';
 const PROPOSAL_PAGE_SIZE = 20;
 const PROPOSAL_PAGE_SIZE_MAX = 100;
+const OPERATIONS_MAX = 100;
 
 function malformed() {
   throw new ApiError(ErrorKind.UNEXPECTED);
@@ -150,6 +153,187 @@ function pageQuery({ page = 0, size = PROPOSAL_PAGE_SIZE } = {}) {
   return params.toString();
 }
 
+// --- Governance mutations (D52, PR 3A) ---
+// Standalone token-first signatures per the D52 contract; each accepts
+// either a bearer-token string (a client is built around it in memory) or
+// an existing api/client.js client. The createProposalsApi object below
+// exposes the same operations bound to its client. Every response is
+// re-validated with expectProposal; request inputs are validated
+// defensively before any request is issued.
+
+function invalidInput() {
+  throw new ApiError(ErrorKind.BAD_REQUEST);
+}
+
+function resolveClient(tokenOrClient, options = {}) {
+  if (typeof tokenOrClient === 'string') {
+    return createApiClient({ getToken: () => tokenOrClient, fetchImpl: options.fetchImpl });
+  }
+  if (tokenOrClient && typeof tokenOrClient.request === 'function') {
+    return tokenOrClient;
+  }
+  invalidInput();
+}
+
+function requireProposalKey(key) {
+  if (typeof key !== 'string' || key.length === 0) {
+    invalidInput();
+  }
+  return encodeURIComponent(key);
+}
+
+function requireTitle(value) {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > 256) {
+    invalidInput();
+  }
+  return value;
+}
+
+function optionalDescription(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || value.length > 4000) {
+    invalidInput();
+  }
+  return value;
+}
+
+function requireReason(value) {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > 1024) {
+    invalidInput();
+  }
+  return value;
+}
+
+function optionalReason(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || value.length > 1024) {
+    invalidInput();
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function normalizeOperations(operations) {
+  if (!Array.isArray(operations) || operations.length < 1 || operations.length > OPERATIONS_MAX) {
+    invalidInput();
+  }
+  const validation = validateOperations(withIds(operations), { max: OPERATIONS_MAX });
+  if (validation.form || Object.keys(validation.operations).length > 0) {
+    invalidInput();
+  }
+  return operations.map((operation) => wireOperation(operation));
+}
+
+function withIds(operations) {
+  return operations.map((operation, index) => ({
+    ...operation,
+    id: operation?.id ?? `op-${index}`
+  }));
+}
+
+function normalizeDraft(payload) {
+  if (!payload || typeof payload !== 'object') {
+    invalidInput();
+  }
+  return {
+    title: requireTitle(payload.title),
+    description: optionalDescription(payload.description),
+    operations: normalizeOperations(payload.operations)
+  };
+}
+
+function jsonOptions(body) {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  };
+}
+
+export async function createProposal(tokenOrClient, payload, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  return client
+    .request(PROPOSALS, jsonOptions(normalizeDraft(payload)))
+    .then((body) => expectProposal(body));
+}
+
+export async function amendProposal(tokenOrClient, proposalKey, payload, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  return client
+    .request(`${PROPOSALS}/${key}`, {
+      ...jsonOptions(normalizeDraft(payload)),
+      method: 'PATCH'
+    })
+    .then((body) => expectProposal(body));
+}
+
+export async function assessProposal(tokenOrClient, proposalKey, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  return client
+    .request(`${PROPOSALS}/${key}/assess`, { method: 'POST' })
+    .then((body) => expectProposal(body));
+}
+
+export async function submitProposal(tokenOrClient, proposalKey, binding, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  if (
+    !binding ||
+    !Number.isInteger(binding.revisionNumber) ||
+    binding.revisionNumber < 1 ||
+    typeof binding.operationsHash !== 'string' ||
+    binding.operationsHash.length === 0 ||
+    typeof binding.assessmentHash !== 'string' ||
+    binding.assessmentHash.length === 0
+  ) {
+    invalidInput();
+  }
+  return client
+    .request(
+      `${PROPOSALS}/${key}/submit`,
+      jsonOptions({
+        revisionNumber: binding.revisionNumber,
+        operationsHash: binding.operationsHash,
+        assessmentHash: binding.assessmentHash
+      })
+    )
+    .then((body) => expectProposal(body));
+}
+
+export async function withdrawProposal(tokenOrClient, proposalKey, payload = {}, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  const reason = optionalReason(payload?.reason);
+  return client
+    .request(
+      `${PROPOSALS}/${key}/withdraw`,
+      jsonOptions(reason === null ? {} : { reason })
+    )
+    .then((body) => expectProposal(body));
+}
+
+export async function approveProposal(tokenOrClient, proposalKey, payload, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  return client
+    .request(`${PROPOSALS}/${key}/approve`, jsonOptions({ reason: requireReason(payload?.reason) }))
+    .then((body) => expectProposal(body));
+}
+
+export async function rejectProposal(tokenOrClient, proposalKey, payload, options = {}) {
+  const client = resolveClient(tokenOrClient, options);
+  const key = requireProposalKey(proposalKey);
+  return client
+    .request(`${PROPOSALS}/${key}/reject`, jsonOptions({ reason: requireReason(payload?.reason) }))
+    .then((body) => expectProposal(body));
+}
+
 export function createProposalsApi(client) {
   return {
     listProposals: (options = {}) =>
@@ -175,6 +359,13 @@ export function createProposalsApi(client) {
       client
         .request(`${proposalPath(key)}/audit`, { method: 'GET' })
         .then((body) => expectAuditArray(body)),
+    createProposal: (payload, options) => createProposal(client, payload, options),
+    amendProposal: (key, payload, options) => amendProposal(client, key, payload, options),
+    assessProposal: (key, options) => assessProposal(client, key, options),
+    submitProposal: (key, binding, options) => submitProposal(client, key, binding, options),
+    withdrawProposal: (key, payload, options) => withdrawProposal(client, key, payload, options),
+    approveProposal: (key, payload, options) => approveProposal(client, key, payload, options),
+    rejectProposal: (key, payload, options) => rejectProposal(client, key, payload, options),
   };
 }
 

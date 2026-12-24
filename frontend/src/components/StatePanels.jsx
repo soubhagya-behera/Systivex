@@ -28,7 +28,7 @@ const VARIANT = {
   [ErrorKind.UNAUTHORIZED]: 'state--forbidden',
 };
 
-export function ErrorPanel({ error, onRetry, hint = null }) {
+export function ErrorPanel({ error, onRetry, hint = null, forbiddenHint = null }) {
   const kind = error?.kind ?? ErrorKind.UNEXPECTED;
   return (
     <div className={`state state--error ${VARIANT[kind] ?? ''}`} role="alert">
@@ -43,7 +43,9 @@ export function ErrorPanel({ error, onRetry, hint = null }) {
         </p>
       ) : null}
       {kind === ErrorKind.FORBIDDEN ? (
-        <p className="hint">This view only reads the twin; no writes are performed.</p>
+        <p className="hint">
+          {forbiddenHint ?? 'This view only reads the twin; no writes are performed.'}
+        </p>
       ) : null}
       {hint ? <p className="hint">{hint}</p> : null}
       {onRetry ? (
