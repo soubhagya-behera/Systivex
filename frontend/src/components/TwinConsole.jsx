@@ -10,6 +10,7 @@ import { createSimulationApi } from '../api/simulations.js';
 import { createApiClient } from '../api/client.js';
 import { ErrorKind } from '../api/errors.js';
 import { createTwinApi } from '../api/twin.js';
+import { createOperatorApi } from '../api/operator.js';
 import { countBy } from '../lib/filter.js';
 import { formatAge, formatInstant } from '../lib/format.js';
 import { Overview } from '../views/Overview.jsx';
@@ -20,6 +21,7 @@ import { ImpactRisk } from '../views/ImpactRisk.jsx';
 import { AuditIntegrity } from '../views/AuditIntegrity.jsx';
 import { ProposalGovernance } from '../views/ProposalGovernance.jsx';
 import { SimulationPolicy } from '../views/SimulationPolicy.jsx';
+import { Operations } from '../views/Operations.jsx';
 
 const NAV = [
   { key: 'overview', label: 'Overview', icon: '◎' },
@@ -36,6 +38,7 @@ const SIMULATION_NAV = {
   label: 'Simulation & Policy',
   icon: '◇',
 };
+const OPERATIONS_NAV = { key: 'operations', label: 'Operations', icon: '⚙' };
 
 const ACCESS_STATES = {
   supplied: {
@@ -95,25 +98,28 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
   const [focusDetail, setFocusDetail] = useState(false);
   const now = useNow();
 
-  const { twinApi, analysisApi, auditApi, proposalsApi, simulationApi } = useMemo(() => {
-    if (preview) {
+  const { twinApi, analysisApi, auditApi, proposalsApi, simulationApi, operatorApi } =
+    useMemo(() => {
+      if (preview) {
+        return {
+          twinApi: null,
+          analysisApi: null,
+          auditApi: null,
+          proposalsApi: null,
+          simulationApi: null,
+          operatorApi: null,
+        };
+      }
+      const client = createApiClient({ getToken: () => token });
       return {
-        twinApi: null,
-        analysisApi: null,
-        auditApi: null,
-        proposalsApi: null,
-        simulationApi: null,
+        twinApi: createTwinApi(client),
+        analysisApi: createAnalysisApi(client),
+        auditApi: createAuditApi(client),
+        proposalsApi: createProposalsApi(client),
+        simulationApi: createSimulationApi(client),
+        operatorApi: createOperatorApi(client),
       };
-    }
-    const client = createApiClient({ getToken: () => token });
-    return {
-      twinApi: createTwinApi(client),
-      analysisApi: createAnalysisApi(client),
-      auditApi: createAuditApi(client),
-      proposalsApi: createProposalsApi(client),
-      simulationApi: createSimulationApi(client),
-    };
-  }, [token, preview]);
+    }, [token, preview]);
 
   const { data, error, status, reload } = useAsyncResource(async () => {
     if (preview) {
@@ -163,7 +169,7 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
     () =>
       (preview
         ? NAV
-        : [...NAV, ANALYSIS_NAV, AUDIT_NAV, PROPOSALS_NAV, SIMULATION_NAV]
+        : [...NAV, ANALYSIS_NAV, AUDIT_NAV, PROPOSALS_NAV, SIMULATION_NAV, OPERATIONS_NAV]
       ).map((item) => {
         if (item.key === 'entities') return { ...item, count: entities.length };
         if (item.key === 'relationships') return { ...item, count: relationships.length };
@@ -250,6 +256,9 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
           focusDetail={focusDetail}
           onDetailFocused={detailFocused}
           preview={preview}
+          token={token}
+          canMutate={!preview}
+          onSnapshotRefresh={reload}
         />
       ) : view === 'relationships' ? (
         <Relationships
@@ -259,6 +268,9 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
           relTypes={relTypes}
           onSelectEntity={selectEntity}
           preview={preview}
+          token={token}
+          canMutate={!preview}
+          onSnapshotRefresh={reload}
         />
       ) : view === 'impact-risk' && !preview ? (
         <ImpactRisk
@@ -279,6 +291,8 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
           entities={entities}
           simulationApi={simulationApi}
         />
+      ) : view === 'operations' && !preview ? (
+        <Operations operatorApi={operatorApi} onSnapshotRefresh={reload} />
       ) : (
         <GraphView
           entities={entities}
