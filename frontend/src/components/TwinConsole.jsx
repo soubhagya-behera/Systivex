@@ -269,7 +269,11 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
       ) : view === 'audit-integrity' && !preview ? (
         <AuditIntegrity auditApi={auditApi} />
       ) : view === 'proposals' && !preview ? (
-        <ProposalGovernance proposalApi={proposalsApi} />
+        <ProposalGovernance
+          proposalApi={proposalsApi}
+          entities={entities}
+          relationships={relationships}
+        />
       ) : view === 'simulation-policy' && !preview ? (
         <SimulationPolicy
           entities={entities}

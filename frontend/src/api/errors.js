@@ -24,7 +24,7 @@ const SAFE_MESSAGES = {
   [ErrorKind.UNAUTHORIZED]:
     'Authentication required (401). The control plane did not accept the request.',
   [ErrorKind.FORBIDDEN]:
-    'Access denied (403). The authenticated identity lacks the required TWIN_READ role.',
+    'Access denied (403). The authenticated identity lacks the required role.',
   [ErrorKind.NOT_FOUND]: 'The requested record was not found (404).',
   [ErrorKind.CONFLICT]:
     'The proposal conflicts with the current twin state (409). Review the change and retry.',

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MAX_OPERATIONS, ProposalBuilder } from '../components/ProposalBuilder.jsx';
 import {
-  MAX_OPERATIONS,
+  createOperation,
   OPERATION_TYPES,
-  ProposalBuilder,
-} from '../components/ProposalBuilder.jsx';
+  validateOperations,
+  wireOperation
+} from '../lib/operations.js';
 import { PolicyResult } from '../components/PolicyResult.jsx';
 import { SimulationResult } from '../components/SimulationResult.jsx';
 import { EmptyPanel, ErrorPanel, LoadingPanel } from '../components/StatePanels.jsx';
 import { ErrorKind } from '../api/errors.js';
-import { RELATIONSHIP_TYPES } from '../lib/constants.js';
 
 const IDLE_SIMULATION = {
   status: 'idle',
@@ -43,24 +44,9 @@ const ERROR_HINT = {
     'The response was malformed, so no partial simulation or policy result is shown.',
 };
 
-function createOperation(type, id) {
-  return {
-    id,
-    type,
-    entity: '',
-    source: '',
-    target: '',
-    relationshipType: 'CALLS',
-  };
-}
-
 function validateDraft(root, operations) {
   const validation = { root: null, operations: {}, form: null };
   if (!root) return validation;
-
-  if (operations.length > MAX_OPERATIONS) {
-    validation.form = `At most ${MAX_OPERATIONS} operations can be added in this frontend.`;
-  }
 
   const rootRefs = new Set(
     [root.id, root.externalRef].filter(
@@ -68,57 +54,16 @@ function validateDraft(root, operations) {
     ),
   );
 
-  operations.forEach((operation, index) => {
-    const label = `Operation ${index + 1}`;
-    if (!OPERATION_TYPES.includes(operation.type)) {
-      validation.operations[operation.id] = `${label}: choose a supported operation type.`;
-      return;
-    }
-
-    if (operation.type === 'REMOVE_ENTITY') {
-      const entity = operation.entity.trim();
-      if (!entity) {
-        validation.operations[operation.id] =
-          `${label}: enter the entity UUID or external reference to remove.`;
-      } else if (rootRefs.has(entity)) {
-        validation.operations[operation.id] =
-          `${label} removes the selected analysis root. Choose a different entity or select another root.`;
-      }
-      return;
-    }
-
-    if (!operation.source.trim()) {
-      validation.operations[operation.id] =
-        `${label}: enter the source entity UUID or external reference.`;
-      return;
-    }
-    if (!operation.target.trim()) {
-      validation.operations[operation.id] =
-        `${label}: enter the target entity UUID or external reference.`;
-      return;
-    }
-    if (!RELATIONSHIP_TYPES.includes(operation.relationshipType)) {
-      validation.operations[operation.id] =
-        `${label}: choose a supported relationship type.`;
-    }
+  const shared = validateOperations(operations, {
+    max: MAX_OPERATIONS,
+    forbiddenRefs: rootRefs,
+    forbiddenEntityMessage: (label) =>
+      `${label} removes the selected analysis root. Choose a different entity or select another root.`
   });
+  validation.form = shared.form;
+  validation.operations = shared.operations;
 
   return validation;
-}
-
-function wireOperation(operation) {
-  if (operation.type === 'REMOVE_ENTITY') {
-    return {
-      type: operation.type,
-      entity: operation.entity.trim(),
-    };
-  }
-  return {
-    type: operation.type,
-    source: operation.source.trim(),
-    target: operation.target.trim(),
-    relationshipType: operation.relationshipType,
-  };
 }
 
 function buildRequest(root, operations) {
