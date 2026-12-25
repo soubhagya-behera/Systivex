@@ -42,5 +42,11 @@ public abstract class AbstractPostgresIntegrationTest {
         registry.add("systivex.security.jwt.clock-skew-seconds", () -> 60L);
         registry.add("systivex.security.jwt.allowed-roles", () ->
                 "TWIN_READ,TWIN_ANALYZE,TWIN_OPERATOR,TWIN_ADMIN,TWIN_APPROVER");
+        // D53: the shared integration context receives hundreds of rapid-fire
+        // loopback requests from MockMvc; raise only the test bucket capacity
+        // so production defaults (enabled=true, capacity=120, refill=20/s in
+        // application.example.properties) stay untouched and no test hits 429.
+        // The real RateLimitFilter still runs on every request.
+        registry.add("systivex.http.rate-limit.capacity", () -> 100000);
     }
 }
