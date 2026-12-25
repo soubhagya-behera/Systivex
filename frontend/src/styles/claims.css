@@ -1,0 +1,75 @@
+/* Live Evidence Claims tab (D54 PR 5B). Presentation only. */
+
+.claims-roots__list,
+.claims-types__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.claims-root-option,
+.claims-type-option,
+.claims-audit-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.claims-form__actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.claims-notice__badges {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.claims-summary-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.claims-summary-grid dt {
+  font-weight: 600;
+}
+
+.claims-summary-grid dd {
+  margin: 0;
+}
+
+.claims-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.claims-candidate__statement {
+  font-weight: 600;
+}
+
+.claims-candidate__meta,
+.claims-evidence-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.claims-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.claims-evidence-content {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

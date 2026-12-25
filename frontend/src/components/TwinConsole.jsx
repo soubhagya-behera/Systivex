@@ -6,6 +6,7 @@ import { useNow } from '../hooks/useNow.js';
 import { createAnalysisApi } from '../api/analysis.js';
 import { createAuditApi } from '../api/audit.js';
 import { createProposalsApi } from '../api/proposals.js';
+import { createClaimsApi } from '../api/claims.js';
 import { createSimulationApi } from '../api/simulations.js';
 import { createApiClient } from '../api/client.js';
 import { ErrorKind } from '../api/errors.js';
@@ -20,6 +21,7 @@ import { GraphView } from '../views/GraphView.jsx';
 import { ImpactRisk } from '../views/ImpactRisk.jsx';
 import { AuditIntegrity } from '../views/AuditIntegrity.jsx';
 import { ProposalGovernance } from '../views/ProposalGovernance.jsx';
+import { EvidenceClaims } from '../views/EvidenceClaims.jsx';
 import { SimulationPolicy } from '../views/SimulationPolicy.jsx';
 import { Operations } from '../views/Operations.jsx';
 
@@ -39,6 +41,7 @@ const SIMULATION_NAV = {
   icon: '◇',
 };
 const OPERATIONS_NAV = { key: 'operations', label: 'Operations', icon: '⚙' };
+const CLAIMS_NAV = { key: 'evidence-claims', label: 'Evidence Claims', icon: '✦' };
 
 const ACCESS_STATES = {
   supplied: {
@@ -98,7 +101,7 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
   const [focusDetail, setFocusDetail] = useState(false);
   const now = useNow();
 
-  const { twinApi, analysisApi, auditApi, proposalsApi, simulationApi, operatorApi } =
+  const { twinApi, analysisApi, auditApi, proposalsApi, simulationApi, operatorApi, claimsApi } =
     useMemo(() => {
       if (preview) {
         return {
@@ -108,6 +111,7 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
           proposalsApi: null,
           simulationApi: null,
           operatorApi: null,
+          claimsApi: null,
         };
       }
       const client = createApiClient({ getToken: () => token });
@@ -118,6 +122,7 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
         proposalsApi: createProposalsApi(client),
         simulationApi: createSimulationApi(client),
         operatorApi: createOperatorApi(client),
+        claimsApi: createClaimsApi(client),
       };
     }, [token, preview]);
 
@@ -169,7 +174,7 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
     () =>
       (preview
         ? NAV
-        : [...NAV, ANALYSIS_NAV, AUDIT_NAV, PROPOSALS_NAV, SIMULATION_NAV, OPERATIONS_NAV]
+        : [...NAV, ANALYSIS_NAV, AUDIT_NAV, PROPOSALS_NAV, SIMULATION_NAV, OPERATIONS_NAV, CLAIMS_NAV]
       ).map((item) => {
         if (item.key === 'entities') return { ...item, count: entities.length };
         if (item.key === 'relationships') return { ...item, count: relationships.length };
@@ -293,6 +298,13 @@ export function TwinConsole({ token, onDisconnect, preview = false, previewData 
         />
       ) : view === 'operations' && !preview ? (
         <Operations operatorApi={operatorApi} onSnapshotRefresh={reload} />
+      ) : view === 'evidence-claims' && !preview ? (
+        <EvidenceClaims
+          entities={entities}
+          relationships={relationships}
+          token={token}
+          claimsApi={claimsApi}
+        />
       ) : (
         <GraphView
           entities={entities}
