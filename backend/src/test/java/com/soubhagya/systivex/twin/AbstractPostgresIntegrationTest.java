@@ -48,5 +48,8 @@ public abstract class AbstractPostgresIntegrationTest {
         // application.example.properties) stay untouched and no test hits 429.
         // The real RateLimitFilter still runs on every request.
         registry.add("systivex.http.rate-limit.capacity", () -> 100000);
+        // D53 PR 4B: never let the background expiry sweeper race the lazy
+        // expiry integration tests; sweeper tests drive it explicitly.
+        registry.add("systivex.proposals.expiry-sweep.enabled", () -> false);
     }
 }
