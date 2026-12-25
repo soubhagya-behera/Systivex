@@ -10,6 +10,11 @@ function kindForStatus(status) {
   if (status === 403) return ErrorKind.FORBIDDEN;
   if (status === 404) return ErrorKind.NOT_FOUND;
   if (status === 409) return ErrorKind.CONFLICT;
+  if (status === 422) return ErrorKind.UNPROCESSABLE;
+  if (status === 429) return ErrorKind.RATE_LIMITED;
+  // 502/503/504 deliberately remain SERVER (existing contract); the numeric
+  // status is preserved on ApiError.status for callers that need finer
+  // distinctions (e.g. the D54 Evidence Claims guidance).
   if (status >= 500) return ErrorKind.SERVER;
   return ErrorKind.UNEXPECTED;
 }

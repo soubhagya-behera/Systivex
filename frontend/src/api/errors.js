@@ -12,6 +12,8 @@ export const ErrorKind = {
   FORBIDDEN: 'forbidden',
   NOT_FOUND: 'not-found',
   CONFLICT: 'conflict',
+  UNPROCESSABLE: 'unprocessable',
+  RATE_LIMITED: 'rate-limited',
   SERVER: 'server',
   NETWORK: 'network',
   UNEXPECTED: 'unexpected',
@@ -28,6 +30,10 @@ const SAFE_MESSAGES = {
   [ErrorKind.NOT_FOUND]: 'The requested record was not found (404).',
   [ErrorKind.CONFLICT]:
     'The proposal conflicts with the current twin state (409). Review the change and retry.',
+  [ErrorKind.UNPROCESSABLE]:
+    'The control plane could not process the request content (422). Narrow the request and retry.',
+  [ErrorKind.RATE_LIMITED]:
+    'Too many requests (429). Wait briefly and retry.',
   [ErrorKind.SERVER]:
     'The control plane returned a server error. Please retry shortly.',
   [ErrorKind.NETWORK]:
