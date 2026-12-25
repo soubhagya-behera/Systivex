@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.data.domain.PageRequest;
@@ -67,6 +68,7 @@ public class ProposalExpirySweeper {
     private final TransactionTemplate transactions;
     private final Supplier<MeterRegistry> meterRegistrySupplier;
 
+    @Autowired
     public ProposalExpirySweeper(
             SystivexProposalExpiryProperties properties,
             ProposalRevisionRepository revisions,
