@@ -1,13 +1,21 @@
 package com.soubhagya.systivex.security;
 
+import com.soubhagya.systivex.http.InMemoryRateLimiter;
+import com.soubhagya.systivex.http.RateLimitFilter;
+import com.soubhagya.systivex.http.RequestBodySizeLimitFilter;
+import com.soubhagya.systivex.http.SystivexHttpProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -31,6 +39,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 
 @Configuration
 public class SecurityConfig {
@@ -61,6 +70,23 @@ public class SecurityConfig {
     @ConfigurationProperties(prefix = "systivex.security.cors")
     public SystivexSecurityProperties.Cors corsProperties() {
         return new SystivexSecurityProperties.Cors();
+    }
+
+    @Bean
+    @ConfigurationProperties(prefix = "systivex.http")
+    public SystivexHttpProperties systivexHttpProperties() {
+        return new SystivexHttpProperties();
+    }
+
+    @Bean
+    public Clock systivexClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    public InMemoryRateLimiter inMemoryRateLimiter(
+            SystivexHttpProperties httpProperties, Clock systivexClock) {
+        return new InMemoryRateLimiter(httpProperties.getRateLimit(), systivexClock);
     }
 
     /**
@@ -139,7 +165,10 @@ public class SecurityConfig {
             JwtAuthenticationConverter authenticationConverter,
             AuthenticationEntryPoint authenticationEntryPoint,
             AccessDeniedHandler accessDeniedHandler,
-            SystivexSecurityProperties.Cors cors) throws Exception {
+            SystivexSecurityProperties.Cors cors,
+            SystivexHttpProperties httpProperties,
+            InMemoryRateLimiter rateLimiter,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) throws Exception {
         List<String> allowedOrigins = cors == null || cors.getAllowedOrigins() == null
                 ? List.of()
                 : cors.getAllowedOrigins().stream()
@@ -153,6 +182,23 @@ public class SecurityConfig {
             http.cors(corsConfigurer ->
                     corsConfigurer.configurationSource(corsConfigurationSource(allowedOrigins)));
         }
+        // D53 hardening, after CorsFilter (when enabled, so preflight is
+        // answered by CorsFilter and never counted) and before JWT
+        // authentication/authorization (and before expensive JSON parsing):
+        // rate limiting first (cheap flood reject; OPTIONS also skipped here
+        // for the CORS-disabled case), then the streaming body-size cap.
+        // Both apply only to /api/**; health and /error are exempt.
+        // Constructed here (not @Bean filters) so Spring Boot does not also
+        // auto-register them outside the security chain.
+        RateLimitFilter rateLimitFilter =
+                new RateLimitFilter(rateLimiter, httpProperties, meterRegistryProvider);
+        RequestBodySizeLimitFilter bodySizeLimitFilter =
+                new RequestBodySizeLimitFilter(httpProperties, meterRegistryProvider);
+        // Both filters anchor solely to built-in Spring Security filter
+        // classes, yielding: CorsFilter -> RateLimitFilter ->
+        // RequestBodySizeLimitFilter -> BearerTokenAuthenticationFilter.
+        http.addFilterAfter(rateLimitFilter, CorsFilter.class)
+                .addFilterBefore(bodySizeLimitFilter, BearerTokenAuthenticationFilter.class);
         http.csrf(csrf -> csrf.disable())
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

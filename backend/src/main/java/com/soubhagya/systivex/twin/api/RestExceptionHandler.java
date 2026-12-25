@@ -4,9 +4,12 @@ import com.soubhagya.systivex.observation.OwnershipConflictException;
 import com.soubhagya.systivex.observation.SyncForbiddenException;
 import com.soubhagya.systivex.telemetry.ObservationForbiddenException;
 import com.soubhagya.systivex.twin.service.EntityNotFoundException;
+import com.soubhagya.systivex.http.PayloadTooLargeException;
 import com.soubhagya.systivex.intelligence.ProposalConflictException;
 import com.soubhagya.systivex.intelligence.ProposalExpiredException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -51,11 +54,59 @@ public class RestExceptionHandler {
                 fieldErrors);
     }
 
-    @ExceptionHandler({
-        HttpMessageNotReadableException.class,
-        MethodArgumentTypeMismatchException.class,
-        IllegalArgumentException.class
-    })
+    @ExceptionHandler(PayloadTooLargeException.class)
+    public ErrorResponse handlePayloadTooLarge(
+            PayloadTooLargeException ex, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
+        return payloadTooLarge(request);
+    }
+
+    /**
+     * D53: Jackson parsing of a chunked/unknown-length body surfaces the
+     * streaming cap as a {@link PayloadTooLargeException} wrapped inside
+     * {@link HttpMessageNotReadableException}. Unwrap the cause chain and
+     * answer the same fixed safe 413 as the filter fast path; all other
+     * not-readable failures keep the existing 400 behavior and message.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ErrorResponse handleNotReadable(
+            HttpMessageNotReadableException ex, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        if (hasPayloadTooLargeCause(ex)) {
+            response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
+            return payloadTooLarge(request);
+        }
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        return ErrorResponse.of(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                null);
+    }
+
+    static boolean hasPayloadTooLargeCause(Throwable ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof PayloadTooLargeException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private static ErrorResponse payloadTooLarge(HttpServletRequest request) {
+        return ErrorResponse.of(
+                HttpStatus.PAYLOAD_TOO_LARGE.value(),
+                HttpStatus.PAYLOAD_TOO_LARGE.getReasonPhrase(),
+                "Request body exceeds the maximum allowed size",
+                request.getRequestURI(),
+                null);
+    }
+
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, IllegalArgumentException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleBadRequest(Exception ex, HttpServletRequest request) {
         return ErrorResponse.of(
