@@ -4,6 +4,7 @@ import com.soubhagya.systivex.observation.OwnershipConflictException;
 import com.soubhagya.systivex.observation.SyncForbiddenException;
 import com.soubhagya.systivex.telemetry.ObservationForbiddenException;
 import com.soubhagya.systivex.twin.service.EntityNotFoundException;
+import com.soubhagya.systivex.analysis.CandidateAnalysisException;
 import com.soubhagya.systivex.http.PayloadTooLargeException;
 import com.soubhagya.systivex.intelligence.ProposalConflictException;
 import com.soubhagya.systivex.intelligence.ProposalExpiredException;
@@ -52,6 +53,25 @@ public class RestExceptionHandler {
                 "Request validation failed",
                 request.getRequestURI(),
                 fieldErrors);
+    }
+
+    /**
+     * D54 candidate-analysis failures carry constant statuses and constant
+     * safe messages by construction (no provider URL, model name, digest,
+     * prompt, or parser body can be present), so the message is safe to map
+     * verbatim into the standard {@code ErrorResponse} contract.
+     */
+    @ExceptionHandler(CandidateAnalysisException.class)
+    public ErrorResponse handleCandidateAnalysis(
+            CandidateAnalysisException ex, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        response.setStatus(ex.httpStatus().value());
+        return ErrorResponse.of(
+                ex.httpStatus().value(),
+                ex.httpStatus().getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                null);
     }
 
     @ExceptionHandler(PayloadTooLargeException.class)
