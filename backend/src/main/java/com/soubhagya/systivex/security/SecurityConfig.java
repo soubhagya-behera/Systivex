@@ -220,7 +220,8 @@ public class SecurityConfig {
                                         .requestMatchers(HttpMethod.POST, "/api/v1/twin/entities").hasRole("TWIN_ADMIN")
                                         .requestMatchers(HttpMethod.POST, "/api/v1/twin/relationships").hasRole("TWIN_ADMIN")
                                         .requestMatchers(HttpMethod.POST, "/api/v1/twin/simulations",
-                                                "/api/v1/twin/policy-evaluations").hasRole("TWIN_ANALYZE")
+                                                "/api/v1/twin/policy-evaluations",
+                                                "/api/v1/twin/analysis/claims").hasRole("TWIN_ANALYZE")
                                         .requestMatchers(HttpMethod.GET, "/api/v1/twin/audit/verify").hasRole("TWIN_READ")
                                         .requestMatchers(HttpMethod.POST, "/api/v1/twin/proposals",
                                                 "/api/v1/twin/proposals/*/withdraw",
