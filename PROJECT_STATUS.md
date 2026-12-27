@@ -1,7 +1,9 @@
 # Systivex Project Status
 
-Last verified: **2026-12-10** (Asia/Kolkata) for the D49 governance
-disposition. Implementation verification baseline:
+Last verified: **2026-12-27** (Asia/Kolkata) for the D55 governance
+adoption (documentation only; this update implements nothing and performs
+no live verification). The prior verification baseline was
+**2026-12-10** for the D49 governance disposition. Implementation verification baseline:
 `8b797fd67ca0a28b03c8f1092430545b7819e1d1` (PR #80 merge), which delivered
 the internal entity-selection accessibility fix. Latest backend and
 frontend CI passed on this implementation baseline, and the dependency
@@ -1381,6 +1383,23 @@ documentation/design only, no implementation, no live verification)
       is claimed. Phase 6 live verification remains incomplete. D50
       (adopted 2026-12-16) authorizes the two narrow corrections
       prospectively; that implementation is not yet complete.
+      **Update (2026-12-27):** the D50 corrections above were subsequently
+      implemented and merged (PR #83). Live verification then progressed
+      through D34 authentication, 401/403 checks, synchronization
+      (15 entities / 18 relationships), a first successful observation,
+      and a synthetic checkout; the **second** observation, after first
+      business traffic, failed on 2026-12-22 because the three business
+      services emitted six Micrometer Observation timer families
+      (18 samples) that the D50 parser correctly rejects as
+      non-allowlisted business families — the run rolled back
+      atomically and no runtime metadata was written. **D55 (adopted
+      2026-12-27)** prospectively authorizes service-specific,
+      discard-only classification of exactly those 18 timer samples
+      (validate-and-discard; never stored; no target-service
+      instrumentation change). Its implementation is **not yet
+      complete**, no successful second observation is claimed, and
+      **Phase 6 remains INCOMPLETE** until the full live verification
+      sequence in D55 §F.9 is evidenced.
 - [ ] STILL DEFERRED: Tempo, twin trace/log presence signals, unified trace/log UI,
       agents, simulation/risk/policy/execution/verification, Redis, brokers,
       K8s, vectors, MCP, frontend, Git remotes, watchers, schedulers,
