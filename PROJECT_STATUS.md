@@ -1400,12 +1400,42 @@ documentation/design only, no implementation, no live verification)
       complete**, no successful second observation is claimed, and
       **Phase 6 remains INCOMPLETE** until the full live verification
       sequence in D55 §F.9 is evidenced.
-      **Implementation progress (2026-12-27):** the D55 discard-only
-      parser classification and its regression tests (§F.1–§F.8) have
-      since been implemented on branch
-      `fix/phase6-d55-timer-discard` and are pending review; no live
-      verification (§F.9) has been performed, and **Phase 6 remains
-      INCOMPLETE**.
+      **Implementation merged (2026-12-27):** the D55 discard-only
+      parser classification and its regression tests (§F.1–§F.8) merged
+      via PR #96 (implementation `3273883`, review corrections
+      `907e1f4`, merge commit `b0960d6`); post-merge CI 8/8 green.
+- [x] LIVE VERIFICATION COMPLETE (2026-12-27, D55 §F.9): isolated
+      disposable loopback environment (throwaway PostgreSQL holding
+      `systivex` plus `order_db`/`payment_db`/`inventory_db` created via
+      the governed bootstrap script; governed local-dev Keycloak realm
+      on `127.0.0.1:8180`; control plane on `127.0.0.1:8090`;
+      gateway/order/payment/inventory on 8081–8084; native PostgreSQL
+      on 5432 and all unrelated containers untouched). Genuine
+      Authorization Code + PKCE identities: unauthenticated sync 401,
+      `TWIN_READ`-only viewer sync 403, `TWIN_OPERATOR` sync 200.
+      Synchronization: exactly 15 entities / 18 relationships. First
+      observation 200 across all 4 services. Synthetic checkout via
+      the gateway 201. **Second observation 200 with all 18 D55 timer
+      samples present in the authorized services' expositions (6/6
+      each; none in gateway-service)** — validated and discarded, no
+      instrumentation changes. Persisted `runtime.counters` held
+      exactly the eight admitted counters (order: `checkout.success`,
+      `checkout.failure`, `checkout.idempotent.replay`,
+      `checkout.idempotent.conflict`; inventory:
+      `inventory.reservation.success`, `inventory.reservation.rejected`;
+      payment: `payment.authorization.success`,
+      `payment.authorization.declined`; gateway: none) with zero
+      `_seconds` occurrences anywhere in persisted metadata, receipts
+      copied from them, or limitations. Repeat observations with
+      timers present reported `factsUnchanged=4`/`factsUpdated=0`
+      (stored `observedAt` stamped per run; timer values never enter
+      counters or comparison — timer-only-change comparison is also
+      unit-tested in the green suite), a further checkout was detected
+      as changed facts, and impact reachability from
+      `inventory_items` was unchanged (14 impacted refs, identical
+      before/after). Disposable run containers/processes were removed
+      afterwards. **Phase 6 is COMPLETE (implementation, automated
+      tests, and D55 §F.9 live verification).**
 - [ ] STILL DEFERRED: Tempo, twin trace/log presence signals, unified trace/log UI,
       agents, simulation/risk/policy/execution/verification, Redis, brokers,
       K8s, vectors, MCP, frontend, Git remotes, watchers, schedulers,
