@@ -67,6 +67,56 @@ public final class AllowedCounters {
                     "gateway-service", Set.of());
 
     /**
+     * D55 discard-only Micrometer Observation timer samples, per service.
+     * These exact Prometheus sample names are validated by the parser and
+     * then discarded — never admitted as counters and never persisted
+     * anywhere. Matching is exact full-name equality against the
+     * originating service's set only: the same name under any other
+     * service is not in that service's set and fails closed in the
+     * parser. Gateway-service legitimately exposes no business timers.
+     * This table admits no counter and changes no {@link #SERVICE_FAMILIES}
+     * entry.
+     */
+    static final Map<String, Set<String>> SERVICE_TIMER_SAMPLES =
+            Map.of(
+                    "order-service",
+                            Set.of(
+                                    "checkout_seconds_count",
+                                    "checkout_seconds_sum",
+                                    "checkout_seconds_max",
+                                    "checkout_active_seconds_count",
+                                    "checkout_active_seconds_sum",
+                                    "checkout_active_seconds_max"),
+                    "inventory-service",
+                            Set.of(
+                                    "inventory_reservation_seconds_count",
+                                    "inventory_reservation_seconds_sum",
+                                    "inventory_reservation_seconds_max",
+                                    "inventory_reservation_active_seconds_count",
+                                    "inventory_reservation_active_seconds_sum",
+                                    "inventory_reservation_active_seconds_max"),
+                    "payment-service",
+                            Set.of(
+                                    "payment_authorization_seconds_count",
+                                    "payment_authorization_seconds_sum",
+                                    "payment_authorization_seconds_max",
+                                    "payment_authorization_active_seconds_count",
+                                    "payment_authorization_active_seconds_sum",
+                                    "payment_authorization_active_seconds_max"),
+                    "gateway-service", Set.of());
+
+    /**
+     * Whether {@code sampleName} is a D55 discard-only timer sample for
+     * exactly {@code serviceShortName} (exact-name, service-scoped).
+     */
+    static boolean isDiscardOnlyTimerSample(String serviceShortName, String sampleName) {
+        if (serviceShortName == null || sampleName == null) {
+            return false;
+        }
+        return SERVICE_TIMER_SAMPLES.getOrDefault(serviceShortName, Set.of()).contains(sampleName);
+    }
+
+    /**
      * Substrings marking a metric family as business-flavoured. A scraped
      * family containing one of these that is not in the allowlist above is
      * an unsupported metric family and fails the run — it must be reviewed

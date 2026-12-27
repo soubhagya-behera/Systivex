@@ -1,6 +1,9 @@
 package com.soubhagya.systivex.telemetry;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -32,6 +35,13 @@ import java.util.regex.Pattern;
  *       as an unsupported metric family (must be reviewed before ingestion);
  *   <li>non-integral, negative, NaN/infinite, or conflicting duplicate
  *       values are rejected (business counters are non-negative integers).
+ *   <li>per D55, the exact per-service Micrometer Observation timer
+ *       samples in {@link AllowedCounters#SERVICE_TIMER_SAMPLES} are —
+ *       after every rule above has screened the line — strictly
+ *       validated (label shape and numeric shape) and then discarded:
+ *       they never enter the returned counter map or any persistence.
+ *       The same name under a different service, and every other
+ *       business-flavoured family, fails closed as unsupported.
  * </ul>
  *
  * <p>All other families (http_, jvm_, process_, system_, tomcat_,
@@ -62,11 +72,27 @@ public final class PrometheusCounterParser {
     private PrometheusCounterParser() {}
 
     /**
-     * Parses exposition text into logical counter values.
+     * Parses exposition text into logical counter values. No service
+     * identity is available, so no D55 timer sample is discard-eligible:
+     * timer families fail closed here exactly as every other unsupported
+     * business family. Discard-only timer classification requires
+     * {@link #parse(String, String)} with the originating service.
      *
      * @throws IllegalArgumentException on any fail-closed rule above
      */
     public static Map<String, Long> parse(String body) {
+        return parse(body, null);
+    }
+
+    /**
+     * Parses exposition text into logical counter values for one
+     * originating service ({@code target-service:<serviceShortName>}).
+     * Only that service's exact D55 timer samples are validate-and-discard
+     * eligible; the same name under any other service fails closed.
+     *
+     * @throws IllegalArgumentException on any fail-closed rule above
+     */
+    public static Map<String, Long> parse(String body, String serviceShortName) {
         if (body == null || body.isBlank()) {
             throw new IllegalArgumentException("Prometheus exposition is empty");
         }
@@ -109,11 +135,15 @@ public final class PrometheusCounterParser {
             String name = line.substring(0, nameEnd);
             int cursor = nameEnd;
             boolean labelled = false;
+            // Label keys of the properly placed block, captured for D55
+            // timer label-shape validation only. Values are never
+            // retained (see tokenizeLabelBlock). Empty when unlabelled.
+            List<String> labelKeys = new ArrayList<>();
             if (cursor < line.length() && line.charAt(cursor) == '{') {
                 // A sample carrying a label block must tokenize completely or
                 // fail closed (D50 §D) — never silently ignored, whatever the
                 // family. Tokenization also rejects sensitive label keys.
-                cursor = tokenizeLabelBlock(line, cursor);
+                cursor = tokenizeLabelBlock(line, cursor, labelKeys);
                 labelled = true;
                 // The closing brace must be followed by a whitespace separator
                 // before the sample value (or end of line, rejected below as a
@@ -183,6 +213,17 @@ public final class PrometheusCounterParser {
             rejectUnscreenedLabelBlock(line, cursor);
             String logical = AllowedCounters.PROMETHEUS_TO_LOGICAL.get(name);
             if (logical == null) {
+                // D55: an exact timer sample of the originating service
+                // only. All screening above (bounds, privacy deny-list,
+                // label tokenization incl. sensitive keys, sample shape)
+                // has already run for this line; validate label/numeric
+                // shape, then discard — the value is never stored. The
+                // same name under a different service falls through to
+                // the business-family rejection below (fail closed).
+                if (AllowedCounters.isDiscardOnlyTimerSample(serviceShortName, name)) {
+                    validateDiscardOnlyTimerSample(name, labelKeys, value.group(1));
+                    continue;
+                }
                 if (isBusinessFlavoured(name)) {
                     throw new IllegalArgumentException(
                             "Unsupported metric family: " + name);
@@ -243,9 +284,21 @@ public final class PrometheusCounterParser {
      * those substrings, so harmless instrumentation values such as
      * {@code method="findLockedByProductId"} pass. Any malformed structure —
      * including an unterminated quote or block — throws, failing the whole run
-     * closed; label keys and values are never retained.
+     * closed; label values are never retained (label keys are retained
+     * only by the capturing overload below, for D55 shape validation).
      */
     private static int tokenizeLabelBlock(String line, int openBrace) {
+        return tokenizeLabelBlock(line, openBrace, null);
+    }
+
+    /**
+     * As {@link #tokenizeLabelBlock(String, int)}, additionally appending
+     * each label <em>key</em> (in order, duplicates preserved) to
+     * {@code keysOut} when non-null — used solely for D55 timer
+     * label-shape validation. Label values are tokenized but never
+     * retained, exactly as in the screening-only form.
+     */
+    private static int tokenizeLabelBlock(String line, int openBrace, List<String> keysOut) {
         int i = openBrace + 1;
         i = skipWhitespace(line, i);
         if (i < line.length() && line.charAt(i) == '}') {
@@ -260,9 +313,13 @@ public final class PrometheusCounterParser {
             if (i == keyStart) {
                 throw malformedLabelBlock(line);
             }
-            if (isSensitiveLabelKey(line.substring(keyStart, i))) {
+            String labelKey = line.substring(keyStart, i);
+            if (isSensitiveLabelKey(labelKey)) {
                 throw new IllegalArgumentException(
                         "Prometheus exposition contains privacy-sensitive content; rejecting run");
+            }
+            if (keysOut != null) {
+                keysOut.add(labelKey);
             }
             i = skipWhitespace(line, i);
             if (i >= line.length() || line.charAt(i) != '=') {
@@ -389,6 +446,59 @@ public final class PrometheusCounterParser {
             }
         }
         return false;
+    }
+
+    /**
+     * D55 validate-then-discard for one exact per-service timer sample.
+     * Label shape: {@code *_active_seconds_*} carries zero label pairs;
+     * {@code *_seconds_*} carries exactly one pair whose key is exactly
+     * {@code error} (duplicates preserved by the tokenizer, so a repeated
+     * {@code error} key fails the size check). Numeric shape: finite,
+     * non-negative; {@code _count} integrality is token-exact (below).
+     * The value and label values are never retained beyond this check.
+     */
+    private static void validateDiscardOnlyTimerSample(
+            String name, List<String> labelKeys, String raw) {
+        if (name.contains("_active_seconds_")) {
+            if (!labelKeys.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Unexpected labels on timer sample: " + name);
+            }
+        } else if (labelKeys.size() != 1 || !"error".equals(labelKeys.get(0))) {
+            throw new IllegalArgumentException(
+                    "Timer sample requires exactly one error label: " + name);
+        }
+        final double value;
+        try {
+            value = Double.parseDouble(raw);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "Malformed timer value for " + name + ": " + raw);
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < 0) {
+            throw new IllegalArgumentException(
+                    "Invalid timer value for " + name + ": " + raw);
+        }
+        if (name.endsWith("_count") && !isIntegralToken(raw)) {
+            throw new IllegalArgumentException(
+                    "Non-integral timer count for " + name + ": " + raw);
+        }
+    }
+
+    /**
+     * Token-exact integrality: the original token's exact mathematical
+     * value must be an integer, judged by decimal arithmetic on the
+     * token itself — never by a rounded {@code double}. A fractional
+     * token therefore fails even when its nearest double is integral.
+     * Tokens unparseable as decimals (e.g. hex-float spellings accepted
+     * by {@link Double#parseDouble}) are not integral tokens: fail.
+     */
+    private static boolean isIntegralToken(String raw) {
+        try {
+            return new BigDecimal(raw).stripTrailingZeros().scale() <= 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private static long parseCounterValue(String name, String raw) {

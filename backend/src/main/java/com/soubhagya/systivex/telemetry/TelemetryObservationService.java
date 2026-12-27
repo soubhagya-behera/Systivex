@@ -206,8 +206,11 @@ public class TelemetryObservationService {
         Map<String, Long> counters = new LinkedHashMap<>();
         if (snapshot != null && snapshot.metricsBody() != null) {
             // Parser failure aborts the whole run (fail-closed): the payload
-            // was reachable but invalid or privacy-sensitive.
-            Map<String, Long> parsed = PrometheusCounterParser.parse(snapshot.metricsBody());
+            // was reachable but invalid or privacy-sensitive. The service
+            // short name scopes D55 discard-only timer classification to
+            // this service's exact timer samples; timers are validated
+            // and discarded by the parser, never returned as counters.
+            Map<String, Long> parsed = PrometheusCounterParser.parse(snapshot.metricsBody(), shortName);
             for (Map.Entry<String, Long> entry : parsed.entrySet()) {
                 if (expected.contains(entry.getKey())) {
                     counters.put(entry.getKey(), entry.getValue());
