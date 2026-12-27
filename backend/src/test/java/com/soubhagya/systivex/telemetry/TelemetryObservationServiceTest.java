@@ -345,6 +345,153 @@ class TelemetryObservationServiceTest extends AbstractPostgresIntegrationTest {
         assertThat(order.getMetadata()).containsKey(TelemetryConnector.RUNTIME_KEY);
     }
 
+    // ---- D55: discard-only timer classification at the service seam ----
+
+    @Test
+    void d55ValidTimersAreDiscardedNeverPersistedAndIgnoredByComparison() {
+        snapshots.put(8082, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "checkout_success_total 2\ncheckout_failure_total 1\n"
+                        + "checkout_idempotent_replay_total 3\n"
+                        + "checkout_seconds_count{error=\"none\"} 3\n"
+                        + "checkout_seconds_sum{error=\"none\"} 1.25\n"
+                        + "checkout_seconds_max{error=\"none\"} 0.5\n"
+                        + "checkout_active_seconds_count 2\n"
+                        + "checkout_active_seconds_sum 0.75\n"
+                        + "checkout_active_seconds_max 0.25\n"));
+        snapshots.put(8084, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "inventory_reservation_success_total 4\ninventory_reservation_rejected_total 1\n"
+                        + "inventory_reservation_seconds_count{error=\"none\"} 4\n"
+                        + "inventory_reservation_seconds_sum{error=\"none\"} 2.5\n"
+                        + "inventory_reservation_seconds_max{error=\"none\"} 1.5\n"
+                        + "inventory_reservation_active_seconds_count 1\n"
+                        + "inventory_reservation_active_seconds_sum 0.25\n"
+                        + "inventory_reservation_active_seconds_max 0.25\n"));
+        snapshots.put(8083, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "payment_authorization_success_total 5\npayment_authorization_declined_total 0\n"
+                        + "payment_authorization_seconds_count{error=\"none\"} 5\n"
+                        + "payment_authorization_seconds_sum{error=\"none\"} 3.75\n"
+                        + "payment_authorization_seconds_max{error=\"boom\"} 2.25\n"
+                        + "payment_authorization_active_seconds_count 0\n"
+                        + "payment_authorization_active_seconds_sum 0\n"
+                        + "payment_authorization_active_seconds_max 0\n"));
+
+        ObservationReceipt receipt = service().observe();
+
+        assertThat(receipt.factsUpdated()).isEqualTo(4);
+        assertThat(receipt.factsUnchanged()).isZero();
+        ServiceObservation order = serviceObservation(receipt, "target-service:order-service");
+        assertThat(order.counters())
+                .containsOnlyKeys(
+                        "checkout.success",
+                        "checkout.failure",
+                        "checkout.idempotent.replay");
+        assertThat(order.limitations()).noneMatch(l -> l.contains("_seconds"));
+        ServiceObservation inventory =
+                serviceObservation(receipt, "target-service:inventory-service");
+        assertThat(inventory.counters())
+                .containsOnlyKeys("inventory.reservation.success", "inventory.reservation.rejected");
+        assertThat(inventory.limitations()).noneMatch(l -> l.contains("_seconds"));
+        ServiceObservation payment =
+                serviceObservation(receipt, "target-service:payment-service");
+        assertThat(payment.counters())
+                .containsOnlyKeys(
+                        "payment.authorization.success", "payment.authorization.declined");
+        assertThat(payment.limitations()).noneMatch(l -> l.contains("_seconds"));
+
+        // Persisted runtime metadata holds only admitted counters — no
+        // timer keys or values anywhere in the stored metadata.
+        for (String ref : List.of(
+                "target-service:order-service",
+                "target-service:inventory-service",
+                "target-service:payment-service",
+                "target-service:gateway-service")) {
+            SystemEntity entity = entities.findByExternalRef(ref).orElseThrow();
+            Object runtime = entity.getMetadata().get(TelemetryConnector.RUNTIME_KEY);
+            assertThat(String.valueOf(runtime)).doesNotContain("_seconds");
+        }
+        assertThat(entities.count()).isEqualTo(15);
+        assertThat(relationships.count()).isEqualTo(18);
+
+        // Changing only timer values must not register as changed facts:
+        // discarded timers never enter the comparison.
+        snapshots.put(8082, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "checkout_success_total 2\ncheckout_failure_total 1\n"
+                        + "checkout_idempotent_replay_total 3\n"
+                        + "checkout_seconds_count{error=\"none\"} 99\n"
+                        + "checkout_seconds_sum{error=\"none\"} 42.5\n"
+                        + "checkout_seconds_max{error=\"none\"} 9.5\n"
+                        + "checkout_active_seconds_count 7\n"
+                        + "checkout_active_seconds_sum 3.25\n"
+                        + "checkout_active_seconds_max 1.25\n"));
+        ObservationReceipt second = service().observe();
+        assertThat(second.factsUpdated()).isZero();
+        assertThat(second.factsUnchanged()).isEqualTo(4);
+    }
+
+    @Test
+    void d55WrongServiceTimerRollsBackWholeRun() {
+        // Order-service's timer inside payment-service's exposition.
+        snapshots.put(8083, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "payment_authorization_success_total 5\n"
+                        + "checkout_seconds_count{error=\"none\"} 1\n"));
+
+        assertThatThrownBy(() -> service().observe())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported metric family");
+        assertThat(entities.findAll())
+                .filteredOn(e -> e.getMetadata().containsKey(TelemetryConnector.RUNTIME_KEY))
+                .isEmpty();
+
+        // Any business timer from gateway-service (health only) also fails.
+        snapshots.put(8083, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "payment_authorization_success_total 5\npayment_authorization_declined_total 0\n"));
+        snapshots.put(8081, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "http_server_requests_seconds_count 9\n"
+                        + "payment_authorization_seconds_count{error=\"none\"} 1\n"));
+
+        assertThatThrownBy(() -> service().observe())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported metric family");
+        assertThat(entities.findAll())
+                .filteredOn(e -> e.getMetadata().containsKey(TelemetryConnector.RUNTIME_KEY))
+                .isEmpty();
+    }
+
+    @Test
+    void d55InvalidTimerShapeRollsBackWithoutWrites() {
+        // Active timer carrying a label pair.
+        snapshots.put(8082, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "checkout_success_total 2\ncheckout_active_seconds_count{error=\"none\"} 1\n"));
+
+        assertThatThrownBy(() -> service().observe())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unexpected labels on timer sample");
+        assertThat(entities.findAll())
+                .filteredOn(e -> e.getMetadata().containsKey(TelemetryConnector.RUNTIME_KEY))
+                .isEmpty();
+
+        // Fractional _count token (token-exact integrality, D55 §C.2).
+        snapshots.put(8082, new TelemetrySource.Snapshot(
+                "{\"status\":\"UP\"}",
+                "checkout_success_total 2\n"
+                        + "checkout_seconds_count{error=\"none\"} 2.9999999999999999\n"));
+
+        assertThatThrownBy(() -> service().observe())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Non-integral timer count");
+        assertThat(entities.findAll())
+                .filteredOn(e -> e.getMetadata().containsKey(TelemetryConnector.RUNTIME_KEY))
+                .isEmpty();
+    }
+
     private static ServiceObservation serviceObservation(
             ObservationReceipt receipt, String externalRef) {
         return receipt.services().stream()

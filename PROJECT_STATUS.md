@@ -1400,6 +1400,12 @@ documentation/design only, no implementation, no live verification)
       complete**, no successful second observation is claimed, and
       **Phase 6 remains INCOMPLETE** until the full live verification
       sequence in D55 §F.9 is evidenced.
+      **Implementation progress (2026-12-27):** the D55 discard-only
+      parser classification and its regression tests (§F.1–§F.8) have
+      since been implemented on branch
+      `fix/phase6-d55-timer-discard` and are pending review; no live
+      verification (§F.9) has been performed, and **Phase 6 remains
+      INCOMPLETE**.
 - [ ] STILL DEFERRED: Tempo, twin trace/log presence signals, unified trace/log UI,
       agents, simulation/risk/policy/execution/verification, Redis, brokers,
       K8s, vectors, MCP, frontend, Git remotes, watchers, schedulers,
