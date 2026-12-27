@@ -1,9 +1,12 @@
 # Systivex Project Status
 
-Last verified: **2026-12-27** (Asia/Kolkata) for the D55 governance
-adoption (documentation only; this update implements nothing and performs
-no live verification). The prior verification baseline was
-**2026-12-10** for the D49 governance disposition. Implementation verification baseline:
+Last verified: **2026-12-27** (Asia/Kolkata): PR #96 merged at
+`b0960d60ac0c58adb21f1a4c4dffc5e9317dc147`, the D55 §F.9 Phase 6 live
+verification completed on 2026-12-27, and Phase 6 is COMPLETE based on
+that recorded live evidence; PR #97 records that outcome in this
+documentation. Prior verification baselines (unchanged): **2026-12-27**
+for the D55 governance adoption and **2026-12-10** for the D49
+governance disposition. Implementation verification baseline:
 `8b797fd67ca0a28b03c8f1092430545b7819e1d1` (PR #80 merge), which delivered
 the internal entity-selection accessibility fix. Latest backend and
 frontend CI passed on this implementation baseline, and the dependency
@@ -1370,7 +1373,9 @@ documentation/design only, no implementation, no live verification)
       `ObservationApiTest` 5 — fixtures only, no live collector);
       `package -DskipTests` builds. `backend/target-services/` and
       `observability/` untouched (verified via `git status`).
-- [ ] LIVE VERIFICATION (incomplete — blocked attempts recorded 2026-12-16):
+- [ ] HISTORICAL RECORD — blocked live-verification attempts (2026-12-16
+      and 2026-12-22; superseded by the completed verification record
+      immediately below, not a currently incomplete task):
       D34 Keycloak was restored under the existing local-development
       authorization; real operator and reader authentication succeeded;
       authenticated twin synchronization succeeded with 15 entities and 18
@@ -1399,7 +1404,11 @@ documentation/design only, no implementation, no live verification)
       instrumentation change). Its implementation is **not yet
       complete**, no successful second observation is claimed, and
       **Phase 6 remains INCOMPLETE** until the full live verification
-      sequence in D55 §F.9 is evidenced.
+      sequence in D55 §F.9 is evidenced. (Those adoption-time statements
+      — D55 implementation not yet complete, no successful second
+      observation claimed, Phase 6 INCOMPLETE — describe the state
+      before PR #96 merged and before the successful §F.9 run; see the
+      completion record immediately below.)
       **Implementation merged (2026-12-27):** the D55 discard-only
       parser classification and its regression tests (§F.1–§F.8) merged
       via PR #96 (implementation `3273883`, review corrections
