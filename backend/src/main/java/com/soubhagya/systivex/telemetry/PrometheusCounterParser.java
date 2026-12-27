@@ -201,6 +201,17 @@ public final class PrometheusCounterParser {
                     throw new IllegalArgumentException(
                             "Malformed label block or sample value for metric: " + name);
                 }
+                // D55: an exact timer sample name with a malformed or
+                // missing sample value (missing value, extra tokens, bad
+                // timestamp shape) must fail closed here instead of being
+                // silently ignored like an ordinary non-business family.
+                // Exact-name membership in the per-service table only —
+                // no wildcard or generic suffix matching — and the
+                // screening above has already run for this line.
+                if (isExactTimerSampleName(name)) {
+                    throw new IllegalArgumentException(
+                            "Malformed timer sample value for metric: " + name);
+                }
                 continue;
             }
             // Even a scalar-looking remainder can carry an unscreened apparent
@@ -457,6 +468,18 @@ public final class PrometheusCounterParser {
      * non-negative; {@code _count} integrality is token-exact (below).
      * The value and label values are never retained beyond this check.
      */
+    /**
+     * Whether {@code name} is exactly one of the 18 D55 timer samples in
+     * {@link AllowedCounters#SERVICE_TIMER_SAMPLES} (any service). Used
+     * only to fail closed on malformed sample-value shapes; discard
+     * eligibility itself remains service-scoped via
+     * {@link AllowedCounters#isDiscardOnlyTimerSample(String, String)}.
+     */
+    private static boolean isExactTimerSampleName(String name) {
+        return AllowedCounters.SERVICE_TIMER_SAMPLES.values().stream()
+                .anyMatch(samples -> samples.contains(name));
+    }
+
     private static void validateDiscardOnlyTimerSample(
             String name, List<String> labelKeys, String raw) {
         if (name.contains("_active_seconds_")) {
@@ -472,16 +495,15 @@ public final class PrometheusCounterParser {
         try {
             value = Double.parseDouble(raw);
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(
-                    "Malformed timer value for " + name + ": " + raw);
+            // Fixed descriptions only: the original numeric token (like
+            // label values) is never echoed into exception messages.
+            throw new IllegalArgumentException("Malformed timer value for " + name);
         }
         if (Double.isNaN(value) || Double.isInfinite(value) || value < 0) {
-            throw new IllegalArgumentException(
-                    "Invalid timer value for " + name + ": " + raw);
+            throw new IllegalArgumentException("Invalid timer value for " + name);
         }
         if (name.endsWith("_count") && !isIntegralToken(raw)) {
-            throw new IllegalArgumentException(
-                    "Non-integral timer count for " + name + ": " + raw);
+            throw new IllegalArgumentException("Non-integral timer count for " + name);
         }
     }
 

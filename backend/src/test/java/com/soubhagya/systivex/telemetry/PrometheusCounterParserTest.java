@@ -930,6 +930,90 @@ class PrometheusCounterParserTest {
     }
 
     @Test
+    void d55MalformedTimerSampleValuesFailClosed() {
+        // Missing value on an unlabelled active timer.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_active_seconds_count\n", "order-service"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed timer sample value");
+        // Extra unexpected token after the value.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_active_seconds_count 1 unexpected\n", "order-service"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed timer sample value");
+        // Invalid optional timestamp shape on an unlabelled active timer.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_active_seconds_sum 0.5 12x\n", "order-service"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed timer sample value");
+        // Invalid timestamp shape on a labelled non-active timer also fails.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_seconds_count{error=\"none\"} 3 not-a-timestamp\n",
+                                "order-service"))
+                .isInstanceOf(IllegalArgumentException.class);
+        // The same malformed shapes fail without a service identity too.
+        assertThatThrownBy(() -> PrometheusCounterParser.parse("checkout_active_seconds_count\n"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Malformed timer sample value");
+    }
+
+    @Test
+    void d55MalformedTimerSampleValueFailsForWrongServiceToo() {
+        // Malformed shape on a timer name belonging to another service
+        // must fail closed, never be silently ignored.
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "checkout_active_seconds_count\n", "inventory-service"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(
+                        () -> PrometheusCounterParser.parse(
+                                "payment_authorization_active_seconds_sum 1 unexpected\n",
+                                "gateway-service"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void d55ValidTimerSamplesStillAcceptedAfterMalformedValueFix() {
+        String body =
+                "checkout_success_total 1\n"
+                        + "checkout_active_seconds_count 2\n"
+                        + "checkout_active_seconds_sum 0.75\n"
+                        + "checkout_seconds_count{error=\"none\"} 3\n"
+                        + "checkout_seconds_sum{error=\"none\"} 1.25\n";
+        assertThat(PrometheusCounterParser.parse(body, "order-service"))
+                .containsOnlyKeys("checkout.success");
+        // Non-business malformed samples keep their existing ignore path.
+        assertThat(PrometheusCounterParser.parse("http_requests\ncheckout_success_total 1\n"))
+                .containsOnlyKeys("checkout.success");
+    }
+
+    @Test
+    void d55TimerExceptionMessagesNeverEchoNumericToken() {
+        String[] tokens = {"NaN", "-1", "2.9999999999999999", "abc"};
+        for (String token : tokens) {
+            String body = "checkout_seconds_count{error=\"none\"} " + token + "\n";
+            IllegalArgumentException thrown =
+                    org.junit.jupiter.api.Assertions.assertThrows(
+                            IllegalArgumentException.class,
+                            () -> PrometheusCounterParser.parse(body, "order-service"));
+            assertThat(thrown.getMessage())
+                    .as("token %s must not be echoed", token)
+                    .doesNotContain(token)
+                    .contains("timer");
+        }
+        // Fractional non-count values still pass and stay discarded.
+        assertThat(
+                        PrometheusCounterParser.parse(
+                                "checkout_seconds_sum{error=\"none\"} 2.9999999999999999\n",
+                                "order-service"))
+                .isEmpty();
+    }
+
+    @Test
     void d55TimerAbsentExpositionBehavesExactlyAsBefore() {
         String body = "checkout_success_total 2\ncheckout_failure_total 1\n";
         assertThat(PrometheusCounterParser.parse(body, "order-service"))
