@@ -110,6 +110,7 @@ Full design, trust boundaries, and the deterministic-vs-advisory distinction liv
 | Controlled execution | 🚧 Design-only — gated by D30/D31 |
 | Frontend / operator console | 🚧 Phase 13 S1–S5 merged (S4 via PR #18, S5 via PR #20; S5 passed local live verification 2026-11-03); plus the D48-authorized Phase 14 S2 Slice 4 fixture-only candidate preview (PR #55); local-development-only |
 | Phase 14 S2 Slice 4 candidate preview | ✅ D48-authorized fixture-only presentation merged via PR #55 (2026-11-26); development-only, synthetic, excluded from production builds; no backend endpoints, model providers or persistence |
+| Evidence-grounded candidate claims (D54) | ✅ Backend `POST /api/v1/twin/analysis/claims` merged via PR #93 and live Evidence Claims tab via PR #94 (both 2026-12-25); provider disabled by default (`systivex.local.enabled=false`), explicit opt-in with a digest-pinned loopback Ollama model required; untrusted candidates requiring human review; no persistence, acceptance, approval, or execution; provider-enabled live success path not verified (2026-12-31 preflight blocked) |
 | Agent orchestration, verification, Git integration | 📋 Planned, not implemented |
 
 Impact, risk, and simulation derive deterministically from the twin and never authorize
@@ -120,8 +121,19 @@ Phase 14 status: S1's deterministic evidence-packet assembler (D39) and S2 Slice
 claim contract and validator (D40) are implemented. Slice 2's Spring AI + local Ollama
 provider integration (D41, PR #27) is a bounded local inference boundary, not a
 production agent runtime or an authorized generation workflow. Slice 3 implementation
-is present, but D47 records that its authorization traceability cannot currently be
-verified; no runtime invocation, continuation or provider use is authorized. Slice 4's
+is present; D47's historical authorization-traceability finding remains preserved.
+D54 (adopted 2026-12-25) prospectively supersedes D49's dormant hold only for its
+bounded candidate-claims scope: the backend endpoint
+`POST /api/v1/twin/analysis/claims` (PR #93) and the live Evidence Claims tab
+(PR #94). The provider remains disabled by default
+(`systivex.local.enabled=false`); runtime use requires explicit opt-in plus a
+digest-pinned loopback Ollama model, and `EvidenceGenerationService` may be invoked
+only through that D54 endpoint. Generated claims are untrusted candidates requiring
+human review — no persistence, acceptance, approval, or execution exists. The D54
+provider-enabled live success path was not verified (2026-12-31 preflight blocked:
+no operator-configured digest-pinned model and no isolated disposable local
+PostgreSQL/Keycloak environment; no model was downloaded); automated tests and CI
+are separate evidence. Phase 14 is not recorded complete. Slice 4's
 fixture-only candidate presentation (D44 design, D48 implementation authorization) was
 completed via PR #55; it is the development-only synthetic preview described below.
 
@@ -227,6 +239,21 @@ preview makes no backend request, invokes no Slice 3 generation, uses no model
 provider and persists nothing. An always-visible, non-dismissible synthetic-data banner and per-item
 synthetic labels are always visible; only illustrative states are shown, with no
 accept, reject, approve or execute controls. It adds no live API functionality.
+
+The **Evidence Claims** view (D54; backend PR #93 and frontend PR #94, both
+2026-12-25) is a separate live-only tab — not part of the synthetic preview —
+that calls only `POST /api/v1/twin/analysis/claims` and requires
+`TWIN_ANALYZE` (`TWIN_ADMIN` inherits it). Entering the view or changing
+selections sends no request; generation runs only on the explicit **Generate
+Advisory Claims** action. Results render the server non-entailment notice with
+Advisory Only / Human Review Required badges, only deterministically valid
+candidates (rejected statement text is withheld by the server; only
+failure-class counts are shown), and only deduplicated evidence cited by those
+candidates, as inert text. There are no accept, reject, approve, apply, or
+execute controls, and nothing is persisted. The local provider is disabled by
+default (`systivex.local.enabled=false`); enabled use requires explicit opt-in
+with a digest-pinned loopback Ollama model. The provider-enabled live success
+path was not verified (2026-12-31 preflight blocked; see Phase 14 status above).
 
 There is no live OIDC login flow and no bundled identity provider: the console never
 persists the token, performs read-only `GET`s, and adds only those two approved

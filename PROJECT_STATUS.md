@@ -32,7 +32,16 @@ This governance-remediation work is tracked separately. Phase 14 S2 Slice 3
 authorization traceability is recorded under D47: it cannot currently be
 verified from the recorded governance history. Under D49 (adopted
 2026-12-10), Slice 3 is dormant and outside active scope and is excluded
-from project-completion criteria, without altering that D47 finding.
+from project-completion criteria, without altering that D47 finding. D54
+(adopted 2026-12-25) prospectively supersedes that D49 dormant hold only
+for its bounded candidate-claims endpoint scope (see Phase 14 status
+below); D47's historical finding remains preserved, with no retrospective
+authorization or backdating, and Phase 14 is not recorded complete. A
+2026-12-31 D54 live-verification preflight did not pass (no
+operator-configured digest-pinned model and no isolated local
+PostgreSQL/Keycloak environment was available; no model was downloaded),
+so the provider-enabled live success path was not verified. Automated
+tests and CI are reported separately and do not prove that live path.
 Historical verification remains
 as recorded below:
 post-merge synchronization of PR #27 completed 2026-11-11. Phase 13 S5
@@ -46,13 +55,24 @@ verification is recorded separately and is not inferred from automated tests.
 ## Phase 14 status
 
 **Phase 14 S2 Slice 3 — Evidence-Grounded Generation
-(implementation present in the repository but dormant and outside active
-scope under D49, adopted 2026-12-10; the D47 historical finding that its
-authorization traceability cannot be verified from the recorded governance
-history remains unchanged, and D49 excludes Slice 3 from project-completion
-criteria unless a future decision changes scope; 6 tracked
-production classes and 6 tracked test classes; 39 focused tests in tracked
-sources).** Phase 14 S2 Slice 2 remains complete and unchanged (PR #27).
+(implementation present in the repository; dormant and outside active
+scope under D49, adopted 2026-12-10, except that D54 — adopted
+2026-12-25 — prospectively supersedes the D49 dormant hold only for the
+bounded candidate-claims endpoint scope below. The D47 historical finding
+that its authorization traceability cannot be verified from the recorded
+governance history remains unchanged and preserved, with no retrospective
+authorization or backdating; 6 tracked production classes and 6 tracked
+test classes in the pre-D54 generation slice; 39 focused tests in tracked
+sources).** Under D54, the backend endpoint
+`POST /api/v1/twin/analysis/claims` was merged via PR #93 and the live
+frontend Evidence Claims tab via PR #94 (both 2026-12-25). The provider
+remains disabled by default (`systivex.local.enabled=false`); runtime use
+is bounded to that single endpoint and requires explicit opt-in plus a
+digest-pinned loopback Ollama model. Generated claims remain untrusted
+candidates requiring human review; no persistence, acceptance, approval,
+or execution capability exists. The D54 provider-enabled live success
+path was not verified (2026-12-31 preflight blocked; see the D54 bullet
+below). Phase 14 S2 Slice 2 remains complete and unchanged (PR #27).
 Phase 13 S5 remains complete and unchanged (PR #20). Slice 4 remains
 fixture-only under D48, and controlled execution remains gated under
 D30/D31.
@@ -77,8 +97,10 @@ audit was not applicable because dependency manifests and lockfiles were
 unchanged. Manual NVDA/Windows Narrator listening verification was **not
 performed** and is not claimed. No endpoint, backend change, provider
 activation, or persistence is authorized by D48. Slice 3 authorization
-traceability remains unresolved under D47, which is independent and binding; no
-Slice 3 runtime or provider use is authorized.
+traceability remains unresolved under D47, which is independent and binding;
+D48 itself authorizes no Slice 3 runtime or provider use. The later,
+separate D54 authorization for the bounded candidate-claims endpoint is
+recorded above and below; it does not alter D48's fixture-only scope.
 
 Phase 13 S5 adds a live-only **Simulation & Policy** view to the existing
 React + Vite + JavaScript console under D37, which was adopted in commit
@@ -535,6 +557,39 @@ controlled execution stays gated. Phases 0–12 below are kept as history.
   `docs/planning/phase-14/PHASE14_S2_SLICE4_FIXTURE_ONLY_DESIGN.md`,
   `docs/planning/phase-14/PHASE14_S2_SLICE4_OWNER_DECISION_BRIEF.md`, and
   `docs/planning/phase-14/PHASE14_S2_SLICE4_GATE_ASSESSMENT.md`.
+- [x] **D54 (adopted 2026-12-25): bounded candidate-claims endpoint and
+  live Evidence Claims surface merged; provider-enabled live success path
+  NOT verified.** D54 prospectively supersedes D49's dormant hold only
+  within its bounded scope; D47's historical authorization-traceability
+  finding remains preserved, with no retrospective authorization or
+  backdating. Backend: `POST /api/v1/twin/analysis/claims`
+  (`CandidateClaimController`/`CandidateClaimService`) merged via PR #93
+  (merge commit `e6d481d7a992fabe0e094584ea9a0130a1c6f47f`); packets are
+  assembled server-side only via `EvidencePacketAssembler`, caller-supplied
+  packets/references/provider URLs/model names/digests are never accepted,
+  only `TWIN_ANALYZE` (and inheriting `TWIN_ADMIN`) may invoke it, only
+  deterministically valid candidates and their deduplicated cited evidence
+  are returned (rejected statement text never leaves the server; only
+  failure-class counts), every success retains the non-entailment notice
+  and human-review-required boundary, and no persistence, acceptance,
+  approval, or execution occurs. Frontend: the live Evidence Claims tab
+  merged via PR #94 (merge commit
+  `b6308740cf11c45f8005307bc05621d0ec2eb9e2`); generation requires explicit
+  user action (no request on entering the view or changing selections) and
+  the UI has no accept/reject/approve/apply/execute controls. The provider
+  remains disabled by default (`systivex.local.enabled=false`); runtime
+  use requires explicit opt-in plus a digest-pinned loopback Ollama model,
+  and the existing `EvidenceGenerationService` may be invoked only through
+  this D54 endpoint. Live verification: a 2026-12-31 preflight found
+  Ollama installed and serving on loopback with a locally installed model,
+  but no operator-configured digest-pinned model (the tracked example
+  names a different model with a placeholder digest; no model was
+  downloaded) and no isolated disposable local PostgreSQL/Keycloak
+  environment available without touching native data (Docker daemon
+  stopped, Keycloak not running). The provider live run was therefore not
+  performed and the provider-enabled success path is explicitly **not
+  verified**; automated tests and CI are separate evidence and do not
+  prove it. Phase 14 is not recorded complete.
 
 ## Gated, not scheduled — controlled execution
 
