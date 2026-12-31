@@ -1205,13 +1205,38 @@ D41 (adopted 2026-11-09) adopted the Slice 2 design; implementation was
 separately authorized and completed under PR #27 (merge commit
 `c6ae7265339c2aeebec58db0f0b22be79dcf2e09`). The design and
 implementation criteria below are now satisfied and verified: 63/63 focused
-tests and 622/622 full backend tests passed. Slice 3 remains separately
-gated. D41 remains the governing adopted decision.
+tests and 622/622 full backend tests passed. D41 remains the governing
+decision for the Slice 2 provider integration itself. Slice 3 generation
+is no longer simply "separately gated": D54 (adopted 2026-12-25)
+prospectively superseded D49's dormant hold only within its bounded
+scope and prospectively authorized runtime invocation of
+`EvidenceGenerationService` solely through
+`POST /api/v1/twin/analysis/claims` (backend PR #93; live Evidence Claims
+tab PR #94). D47's historical authorization-traceability finding remains
+preserved unchanged — D54 grants no retrospective authorization or
+backdating. Evidence packets are assembled server-side only (via
+`EvidencePacketAssembler`); callers cannot supply packets, references,
+provider URLs, model names, or digests. Runtime use requires explicit
+operator opt-in (`systivex.local.enabled=true`) with a digest-pinned,
+loopback-local Ollama model; `systivex.local.enabled=false` remains the
+tracked default, and with the provider disabled the endpoint returns a
+fixed safe `503` without assembling a packet or invoking a provider.
+Returned claims are untrusted advisory candidates requiring human
+review; deterministic validation does not establish semantic entailment.
+No persistence, review recording, acceptance, approval, or execution is
+authorized, and no agent orchestration, tools/function calling, RAG,
+MCP, cloud model, or second-LLM authority is included. The
+provider-enabled live success path remains **NOT VERIFIED**: the
+2026-12-31 preflight was blocked (no operator-configured model digest
+and no isolated disposable local PostgreSQL/Keycloak environment
+available; no model was downloaded). Automated tests and CI are not
+proof of live provider success. Phase 14 is not complete.
 
 - Provider-neutral internal inference boundary on direct
   `spring-ai-ollama:2.0.2` (no starter); manual `OllamaApi`/`OllamaChatModel`
-  construction; `@ConditionalOnProperty(name = "ai.local.enabled", ...,
-  matchIfMissing = false)`. Verified minimal boundary: framework 7.0.9
+  construction; `@ConditionalOnProperty(name =
+  "systivex.local.enabled", havingValue = "true", matchIfMissing =
+  false)`. Verified minimal boundary: framework 7.0.9
   (Boot 4.1.1 BOM), jackson 3.1.5; no ChatClient/memory/tool/embedding/
   RAG/vector/MCP artifacts.
 - Bounded synchronous inference only: 65,536-byte cap enforced during
@@ -1247,4 +1272,6 @@ gated. D41 remains the governing adopted decision.
 - Slice 2 excludes prompts, generated claims, endpoints, persistence,
   tools/RAG/memory, and cloud fallback. Agent remains untrusted and
   authority-less; no execution/mutation/authorization capability is
-  introduced by D41.
+  introduced by D41. Prompts, generated claims, and an endpoint exist
+  only under the later, bounded D54 authorization above — not by D41 —
+  and remain subject to the boundaries stated there.
