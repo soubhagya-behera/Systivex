@@ -144,6 +144,17 @@ production builds; it issues no backend request, invokes no Slice 3 generation,
 uses no model provider, persists nothing, and adds no live API functionality,
 approval, rejection or execution control.
 
+Separately, under D54 (adopted 2026-12-25), the live (non-preview) console
+includes an **Evidence Claims** tab merged via PR #94, wired to
+`POST /api/v1/twin/analysis/claims` (PR #93). It renders only
+deterministically valid candidates and their cited evidence as inert
+text with the server non-entailment notice and Advisory Only / Human
+Review Required badges, sends no request on entering the view or changing
+selections (generation requires an explicit Generate action), and
+contains no accept, reject, approve, apply, or execute controls. The
+provider is disabled by default; see §6c for the bounded runtime scope
+and the unverified provider-enabled live success path.
+
 The console adds no backend endpoint or
 CORS rule: the Vite dev server binds to `127.0.0.1` and proxies `/api` to
 `http://127.0.0.1:8080` by default, or to the loopback port selected by
@@ -355,9 +366,10 @@ business counters pulled from the loopback Actuator surface into a
 namespaced `runtime` metadata key (`telemetry` package,
 `POST /api/v1/twin/observations`; trace/log presence deliberately absent).
 Current packages are `twin`, `observation`, `intelligence`, `telemetry`,
-`policy`, `security`, `proposal`, `evidence`, `localmodel`, and `generation`
-(the latter two are the D41 local provider integration and the Slice 3
-implementation whose authorization traceability is unresolved under D47;
+`policy`, `security`, `proposal`, `evidence`, `localmodel`, `generation`,
+and `analysis` (the D41 local provider integration, the Slice 3 generation
+implementation whose pre-D54 authorization traceability is unresolved
+under D47 and preserved, and the D54 bounded candidate-claims endpoint;
 see §6c); governed proposals, approvals, and the tamper-evident audit exist
 since Phase 11, but no execution or verification module exists.
 
@@ -496,12 +508,16 @@ statement — semantic entailment remains for human review, the authority of
 record. Slice 1 added no provider, model, prompt, endpoint, persistence, or
 generation capability. Slice 2 (Spring AI + local Ollama per D8) was
 separately authorized and implemented under D41 via PR #27; Slice 3
-(generation + evaluation) implementation is present but its authorization
-traceability cannot currently be verified under D47, so no runtime invocation
-or continuation is authorized. D8's direction is preserved unchanged. The
-Slice 3 generation implementation is present, but its runtime use and
-continuation are not authorized under D47, and no authorized production
-generation workflow is enabled. No agent runtime exists.
+(generation + evaluation) implementation is present and its pre-D54
+authorization traceability cannot currently be verified under D47 (that
+historical finding remains preserved). D54 (adopted 2026-12-25)
+prospectively authorizes runtime invocation of
+`EvidenceGenerationService` only through its single bounded
+candidate-claims endpoint (see the Slice 3 subsection below); D8's
+direction is preserved unchanged. No agent runtime exists, and no
+production generation workflow is enabled by default: the provider
+remains disabled unless an operator explicitly opts in with a
+digest-pinned loopback Ollama model.
 
 #### Phase 14 S2 Slice 2 (implemented under D41 via PR #27)
 
@@ -519,23 +535,53 @@ passed. This is a local model provider integration only: no prompt
 construction, generated claims, endpoints, persistence, tools, RAG, memory,
 cloud fallback, mutation, approval, or execution capability is introduced by
 it, and it is not a production agent runtime or an authorized generation
-workflow. Slice 3 (generation + evaluation) implementation is present, but D47
-records that its authorization traceability cannot currently be verified; no
-runtime invocation, continuation or provider use is authorized. D8 adopted for
-design, unchanged in direction; D40 unweakened.
+workflow. Slice 3 (generation + evaluation) implementation is present; D47
+records that its pre-D54 authorization traceability cannot currently be
+verified (preserved unchanged), superseded for runtime invocation only
+prospectively and only within D54's bounded endpoint scope by D54. D8
+adopted for design, unchanged in direction; D40 unweakened.
 
-#### Phase 14 S2 Slice 3 (implementation present; authorization traceability unresolved under D47)
+#### Phase 14 S2 Slice 3 (implementation present; D47 finding preserved; bounded D54 endpoint)
 
 The evidence-grounded generation and evaluation implementation is present in
-the repository, but D47 records that its authorization traceability cannot
-currently be verified from the recorded governance history. D47 neither
-authorizes nor ratifies that implementation and imposes an interim hold: no
-Slice 3 runtime invocation, continuation, provider use, endpoint or
-presentation surface is authorized, and the default-off provider configuration
-(`systivex.local.enabled=false`) is unchanged. Any future use or continuation
-of the Slice 3 implementation requires a separate, explicit, prospective
-authorization decision recorded in the governance record before that use
-begins. D48 does not modify, satisfy, or circumvent D47.
+the repository. D47 records that its pre-D54 authorization traceability
+cannot currently be verified from the recorded governance history; D47
+neither authorizes nor ratifies that implementation, and that historical
+finding remains preserved with no retrospective authorization or
+backdating. D49 placed Slice 3 in dormant, out-of-scope disposition. D54
+(adopted 2026-12-25) prospectively supersedes that dormant hold only for
+its bounded scope: runtime invocation of `EvidenceGenerationService`
+only behind the single stateless, non-mutating
+`POST /api/v1/twin/analysis/claims` endpoint (backend merged via PR #93;
+live Evidence Claims console tab merged via PR #94), only when an
+operator explicitly enables the provider with a digest-pinned loopback
+Ollama model. Packets are assembled server-side only via
+`EvidencePacketAssembler`; callers cannot supply evidence packets,
+references, provider URLs, model names, or digests. Only `TWIN_ANALYZE`
+(and inheriting `TWIN_ADMIN` under D28) may invoke it. Only
+deterministically valid candidates are returned — rejected statement text
+never leaves the server (only failure-class counts) — and only
+deduplicated evidence actually cited by valid candidates is projected.
+Every success retains the non-entailment notice and the
+human-review-required boundary (`advisory` /
+`humanReviewRequired`). Raw prompts, provider errors, URLs, model names,
+model digests, and rejected statements are never exposed through HTTP
+responses or errors. No persistence, review recording, acceptance,
+approval, or execution occurs, and the UI sends no request merely on
+entering the view or changing selections and contains no
+accept/reject/approve/apply/execute controls. The default-off provider
+configuration (`systivex.local.enabled=false`) remains the tracked
+default; with it, the endpoint returns a fixed safe `503` without
+assembling a packet or invoking a provider. No agent orchestration,
+tools, function calling, RAG, MCP, external/cloud model, second-LLM
+authority, or candidate acceptance is authorized. D48's fixture-only
+scope is unchanged and does not itself authorize this live surface; its
+§F gate was satisfied prospectively by D54. The D54 provider-enabled live
+success path was not verified in the 2026-12-31 preflight (no
+operator-configured digest-pinned model and no isolated disposable local
+PostgreSQL/Keycloak environment was available; no model was downloaded);
+automated tests and CI are separate evidence and do not prove that live
+path. Phase 14 is not recorded complete.
 
 #### Phase 14 S2 Slice 4 (D44 design; D48 authorization; completed via PR #55)
 
@@ -549,7 +595,8 @@ S-D acceptance/rejection are not representable, and there are no
 candidate-decision controls. It makes no backend request, invokes no Slice 3
 generation, uses no model provider and introduces no persistence,
 approval or execution capability. It adds no live API functionality and leaves
-D47 independently binding.
+D47's historical finding preserved; the separate D54 live endpoint and
+console tab are described in the Slice 3 subsection above.
 
 ## 7. API shape (initial REST exists)
 
@@ -736,9 +783,18 @@ Implemented:
   integration, verified in that PR by 63/63 focused and 622/622 full backend
   tests; a local inference boundary, not a production agent runtime or an
   authorized generation workflow (see §6c).
-- Phase 14 S2 Slice 3: implementation is present, but D47 records that its
-  authorization traceability cannot currently be verified; no runtime
-  invocation or provider use is authorized (see §6c).
+- Phase 14 S2 Slice 3: implementation is present; D47's historical
+  authorization-traceability finding remains preserved. D54 (adopted
+  2026-12-25) prospectively supersedes D49's dormant hold only for the
+  single `POST /api/v1/twin/analysis/claims` endpoint (PR #93) and its
+  live Evidence Claims tab (PR #94): server-side packet assembly,
+  `TWIN_ANALYZE` only, valid candidates and cited evidence only,
+  non-entailment/human-review boundary retained, no persistence,
+  acceptance, approval, or execution. The provider remains disabled by
+  default (`systivex.local.enabled=false`) and requires explicit opt-in
+  with a digest-pinned loopback Ollama model. The provider-enabled live
+  success path was not verified (2026-12-31 preflight blocked; see §6c);
+  automated tests and CI do not prove it.
 - Phase 14 S2 Slice 4 (D44 design, D48 authorization, PR #55 completed
   2026-11-26): fixture-only candidate preview in `frontend/`, DEV-gated,
   synthetic and excluded from production builds, with no live API functionality;
